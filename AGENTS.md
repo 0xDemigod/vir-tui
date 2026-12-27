@@ -7,10 +7,10 @@
 Read `spec.md` before making changes.
 
 ### Consumers
-Any breaking changes to `vir-tui` MUST be cascaded to the following applications that depend on it:
-1. `CalibreQuarry` (PyPI floor `vir-tui>=2.6.0`)
+Any breaking changes to `vir-tui` MUST be cascaded to the following applications that depend on it (manifest floors, verified 2026-12-27):
+1. `CalibreQuarry` (PyPI floor `vir-tui>=2.8.0`)
 2. `lattice-music` (PyPI floor `vir-tui>=2.6.0`)
-3. `bindery-cli` (PyPI floor `vir-tui>=2.6.0`, gated `python_version >= '3.14'`)
+3. `bindery-cli` (PyPI floor `vir-tui>=2.8.0`, gated `python_version >= '3.14'`)
 
 - This is a generalized library. Do NOT hardcode domain menus. Pass them via `tui_select`.
 - **Theme overrides**: hosts pick a preset (`preset=...` or `VIR_TUI_THEME`) or remap color pairs and box glyphs through `configure_theme(preset=..., color_pairs=..., glyphs=...)` (semantic names, validated); never edit the `_CP_*` ids or glyph defaults for one host's sake.
