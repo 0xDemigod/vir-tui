@@ -1,3 +1,4 @@
+import builtins
 import os
 import pty
 import re
@@ -6,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from vir_tui import core, menu, richtext
+from vir_tui import core, menu, review, richtext
 
 import pytest
 import vir_tui
@@ -3063,3 +3064,166 @@ def test_print_panel_writes_stdout(capsys):
     richtext.print_panel("T", metadata=(("k", "v"),), width=20, ansi=False)
     out = capsys.readouterr().out
     assert out.startswith("  ╔") and "k: v" in out and out.endswith("╝\n")
+
+
+# --- 2.10.0 (#57): generic multi-item decision queue ----------------------------
+
+
+def _boot_queue(monkeypatch, keys, items, h=24, w=80, **kw):
+    scr = _FakeScr(keys, h=h, w=w)
+    monkeypatch.setattr(menu.curses, "color_pair", lambda n: n << 8)
+    monkeypatch.setattr(menu.curses, "wrapper", lambda boot: boot(scr))
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    return scr, review.review_queue("Queue", items, **kw)
+
+
+def test_queue_decide_and_commit(monkeypatch):
+    # #57: a/r/d set typed decisions; c commits one ReviewResult per input
+    # item, in input order, including untouched rows.
+    items = [
+        review.ReviewItem("x", "alpha"),
+        review.ReviewItem("y", "beta"),
+        review.ReviewItem("z", "gamma"),
+    ]
+    scr, res = _boot_queue(monkeypatch, ["a", "j", "r", "c"], items)
+    assert res is not None
+    assert [(r.id, r.decision) for r in res] == [
+        ("x", review.Decision.ACCEPT),
+        ("y", review.Decision.REJECT),
+        ("z", review.Decision.PENDING),
+    ]
+    drawn = "".join(t for _y, _x, t in scr.drawn)
+    assert "[a]" in drawn and "[r]" in drawn and "[ ]" in drawn
+
+
+def test_queue_bulk_targets_visible_only(monkeypatch):
+    # #57: capital bulk keys apply to the rows the filter currently shows;
+    # hidden filtered rows are never touched.
+    items = [
+        review.ReviewItem("x", "alpha one"),
+        review.ReviewItem("y", "beta two"),
+        review.ReviewItem("z", "gamma three"),
+    ]
+    monkeypatch.setattr(menu, "_tui_prompt_str", lambda label, default: "two")
+    scr, res = _boot_queue(monkeypatch, ["/", "A", "c"], items)
+    assert res is not None
+    assert [(r.id, r.decision) for r in res] == [
+        ("x", review.Decision.PENDING),
+        ("y", review.Decision.ACCEPT),
+        ("z", review.Decision.PENDING),
+    ]
+
+
+def test_queue_cancel_and_empty(monkeypatch):
+    items = [review.ReviewItem("x", "alpha")]
+    assert _boot_queue(monkeypatch, ["\x1b"], items)[1] is None
+    monkeypatch.setattr(menu, "_USE_CURSES", False)
+    assert review.review_queue("Q", []) == []
+
+
+def test_queue_default_id_and_sort_key(monkeypatch):
+    items = [
+        review.ReviewItem("x", "bbb"),
+        review.ReviewItem("y", "aaa"),
+        review.ReviewItem("z", "ccc"),
+    ]
+    # default_id starts the cursor on y: the first a hits y, not x.
+    scr, res = _boot_queue(monkeypatch, ["a", "c"], items, default_id="y")
+    assert res is not None
+    assert {r.id: r.decision for r in res}["y"] == review.Decision.ACCEPT
+    assert {r.id: r.decision for r in res}["x"] == review.Decision.PENDING
+    # sort_key orders the rows before the loop: the sorted-first row shows
+    # in the top viewport slot.
+    scr2, res2 = _boot_queue(
+        monkeypatch, ["a", "c"], items, sort_key=lambda it: it.label
+    )
+    drawn = [t for _y, _x, t in scr2.drawn]
+    assert any(t.strip().startswith(">") and "aaa" in t for t in drawn)
+    assert res2 is not None
+    assert {r.id: r.decision for r in res2}["y"] == review.Decision.ACCEPT
+
+
+def test_queue_detail_and_diff_panes(monkeypatch):
+    # #57: v opens the detail pane (rich or plain), Tab opens the diff pane
+    # (unified by default), s flips a wide diff to side-by-side columns.
+    doc = richtext.Document((richtext.Paragraph((richtext.Span("rich detail"),)),))
+    items = [
+        review.ReviewItem("x", "with detail", detail=doc),
+        review.ReviewItem("y", "with diff", detail="plain detail"),
+        review.ReviewItem(
+            "z",
+            "edited",
+            diff=review.DiffView("old line\nshared", "new line\nshared", "f.txt"),
+        ),
+    ]
+    scr, res = _boot_queue(monkeypatch, ["v", "q"], items)
+    drawn = "".join(t for _y, _x, t in scr.drawn)
+    assert "rich detail" in drawn
+    scr1, _res1 = _boot_queue(monkeypatch, ["j", "v", "q"], items)
+    assert "plain detail" in "".join(t for _y, _x, t in scr1.drawn)
+    scr2, res2 = _boot_queue(monkeypatch, ["j", "j", "\t", "q"], items)
+    drawn2 = "".join(t for _y, _x, t in scr2.drawn)
+    assert "-old line" in drawn2 and "+new line" in drawn2 and "shared" in drawn2
+    scr3, _res3 = _boot_queue(monkeypatch, ["j", "j", "\t", "s", "q"], items)
+    drawn3 = "".join(t for _y, _x, t in scr3.drawn)
+    assert "|" in drawn3 and "old line" in drawn3
+    scr4, _res4 = _boot_queue(monkeypatch, ["v", "q"], items)  # no detail on x
+    scr5, _res5 = _boot_queue(monkeypatch, ["\t", "q"], items)
+    assert "(no diff for this row)" in "".join(t for _y, _x, t in scr5.drawn)
+
+
+def test_queue_narrow_diff_falls_back_to_unified(monkeypatch):
+    # #57: side-by-side needs two 20-cell columns; a narrow terminal gets
+    # unified even when s is pressed.
+    items = [
+        review.ReviewItem(
+            "z",
+            "edited",
+            diff=review.DiffView("old", "new"),
+        ),
+    ]
+    scr, _res = _boot_queue(monkeypatch, ["\t", "s", "q"], items, w=40)
+    drawn = "".join(t for _y, _x, t in scr.drawn)
+    assert "-old" in drawn and "+new" in drawn
+
+
+def test_queue_untrusted_text_never_executes(monkeypatch):
+    # #57 + #58: labels, details, and diff content carry no live controls.
+    items = [
+        review.ReviewItem("x", "bad\x1b[31mlabel\x9b2J"),
+        review.ReviewItem("y", "diffy", diff=review.DiffView("o\x9bld", "n\x1bnew")),
+    ]
+    monkeypatch.setattr(menu, "_tui_prompt_str", lambda label, default: "")
+    # Labels drop controls outright (#58 convention); diff content renders
+    # them as caret pictures, so the diff pane is where "^[" shows up.
+    scr, _res = _boot_queue(monkeypatch, ["/", "j", "\t", "q"], items)
+    drawn = "".join(t for _y, _x, t in scr.drawn)
+    assert "\x1b" not in drawn and "\x9b" not in drawn
+    assert "bad[31mlabel2J" in drawn  # dropped controls, frame-safe label
+    assert "^[" in drawn  # caret pictures in the diff pane
+
+
+def test_queue_fallback_commands(monkeypatch, capsys):
+    # #57: the text fallback runs the same semantics as a command loop:
+    # decide, filter, bulk visible, commit, cancel.
+    items = [
+        review.ReviewItem("x", "alpha one"),
+        review.ReviewItem("y", "beta two"),
+        review.ReviewItem("z", "gamma three"),
+    ]
+    monkeypatch.setattr(menu, "_USE_CURSES", False)
+    commands = iter(["a 1", "f two", "R", "f", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt="": next(commands))
+    res = review.review_queue("Queue title", items)
+    assert res is not None
+    assert [(r.id, r.decision) for r in res] == [
+        ("x", review.Decision.ACCEPT),
+        ("y", review.Decision.REJECT),
+        ("z", review.Decision.PENDING),
+    ]
+    out = capsys.readouterr().out
+    assert "Queue title" in out and "[a]" in out
+
+    commands = iter(["q"])
+    monkeypatch.setattr(builtins, "input", lambda prompt="": next(commands))
+    assert review.review_queue("Q", items) is None

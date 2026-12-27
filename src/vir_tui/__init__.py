@@ -66,6 +66,13 @@ from .richtext import (
     print_panel,
     render_document,
 )
+from .review import (
+    Decision,
+    DiffView,
+    ReviewItem,
+    ReviewResult,
+    review_queue,
+)
 
 __all__ = [
     "CP_FRAME",
@@ -76,12 +83,16 @@ __all__ = [
     "CP_TITLE",
     "INVALID",
     "CancelledError",
+    "Decision",
+    "DiffView",
     "Document",
     "Heading",
     "ListItem",
     "Paragraph",
     "ProgressBox",
     "Quote",
+    "ReviewItem",
+    "ReviewResult",
     "Span",
     "Style",
     "ask",
@@ -117,6 +128,7 @@ __all__ = [
     "prompt_path",
     "render_document",
     "reset_terminal",
+    "review_queue",
     "run_with_capture",
     "safe_addstr",
     "session_screen",

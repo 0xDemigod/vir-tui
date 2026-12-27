@@ -56,6 +56,11 @@ parked below.
   document model, strict-allowlist HTML adapter for untrusted Calibre-style
   markup, display-cell renderer with per-run ANSI resets, and framed
   panel/card printers on the theme glyph and cell helpers.
+- **2.10.0 (2026-12-27 issue sweep)**: #57 the generic decision queue:
+  typed per-row decisions over stable caller ids, substring filter with
+  visible-only bulk actions, detail and diff panes (unified, side-by-side
+  on wide terminals), curses loop and text command-loop fallback, and the
+  write-free result contract.
 
 ## Open / parked
 
