@@ -41,7 +41,7 @@ elif HAVE_CURSES:
     from curses import window as _CursesWindow
 
 from . import core
-from .core import tqdm
+from .core import _sanitize_controls, tqdm
 
 # =====================================
 # Session lifecycle
@@ -856,15 +856,17 @@ _cell_width = core._cell_width
 def _single_line(text: str) -> str:
     """Flatten control whitespace/characters for single-line framed rows so
     embedded newlines or tabs in dynamic host labels cannot break box
-    borders (#47). Ordinary ASCII spaces are preserved intact."""
-    if not any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+    borders (#47), and drop ESC and the C1 range so untrusted labels cannot
+    carry terminal controls into a frame (#58). Ordinary ASCII spaces are
+    preserved intact."""
+    if not any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in text):
         return text
     text = text.replace("\r\n", "\n")
     out: list[str] = []
     for ch in text:
         if ch in ("\r", "\n", "\t"):
             out.append(" ")
-        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+        elif ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F:
             continue
         else:
             out.append(ch)
@@ -1892,8 +1894,10 @@ def _match_span(line: str, query: str) -> tuple[int, int] | None:
 
 def _page_text(content: str) -> None:
     """The pager's plain-text path (no curses): print and pause. Shared by
-    the no-curses branch and the mid-pager degrade so the two stay in step."""
-    print(content)
+    the no-curses branch and the mid-pager degrade so the two stay in step.
+    Strips tqdm's \\r frames and NUL bytes and renders every remaining
+    control as a caret picture, in parity with the curses path (#58)."""
+    print(_sanitize_controls(content.replace("\x00", "").replace("\r", "")))
     _pause()
 
 
@@ -1904,7 +1908,10 @@ def tui_page(title: str, content: str) -> None:
 
     # \r goes the way of \x00: captured stderr routinely carries tqdm's
     # carriage-return progress frames, which scramble addstr rendering.
-    lines = content.replace("\x00", "").replace("\r", "").expandtabs(4).split("\n")
+    # Every remaining control renders as a caret picture, so paged content
+    # can style or steer the terminal only by appearing to (#58).
+    clean = content.replace("\x00", "").replace("\r", "").expandtabs(4)
+    lines = _sanitize_controls(clean).split("\n")
     # Computed once, not per keypress: the content never changes while
     # paging. Widths are display cells, so CJK lines pan and truncate
     # correctly.

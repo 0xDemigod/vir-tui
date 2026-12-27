@@ -2758,3 +2758,99 @@ def test_dead_out_note_removed_and_fallback_deprecated():
         assert vir_tui.FALLBACK == "fallback"
     with pytest.warns(DeprecationWarning):
         assert menu.FALLBACK == "fallback"
+
+
+# --- 2.8.1 (#58): untrusted terminal controls never execute --------------------
+
+
+def test_sanitize_controls_maps_every_control_class():
+    # #58: ESC and the C1 CSI (U+009B) both render as ^[, DEL as ^?, C0 CR
+    # as ^M; layout whitespace passes and clean strings stay byte-identical.
+    assert core._sanitize_controls("\x1b[31mred") == "^[[" + "31mred"
+    assert core._sanitize_controls("a\x9b2Jb") == "a^[" + "2Jb"
+    assert core._sanitize_controls("x\x7fy") == "x^?y"
+    assert core._sanitize_controls("go\rback") == "go^Mback"
+    assert core._sanitize_controls("a\nb\tc") == "a\nb\tc"
+    assert core._sanitize_controls("plain text") == "plain text"
+
+
+def test_color_and_formatters_neutralize_untrusted_payloads(monkeypatch):
+    # #58: payloads sanitize on both color branches. The plain (NO_COLOR)
+    # branch sanitizes too: a piped or NO_COLOR terminal still executes
+    # escapes, so the gate must not decide safety.
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert core.color("x\x1b[31my", "") == "x^[[" + "31my"
+
+    tainted = "File \x9b31mnot found"
+    out = core.info(tainted)
+    assert "\x1b" not in out and "\x9b" not in out
+    assert "^[" + "31m" in out
+
+    # dry_run's message bypasses color(): sanitize there too.
+    assert "\x1b" not in core.dry_run("wipe \x1b[31meverything")
+
+    # Clean payloads render byte-identical: no caret artifacts appear.
+    clean = core.info("plain text")
+    assert "^" not in clean and "\x1b" not in clean
+
+
+def test_print_header_neutralizes_title_before_width_math(monkeypatch, capsys):
+    # #58: the hacker banner measures the title before drawing rails, so the
+    # controls must be neutralized first or the rails misalign.
+    monkeypatch.setenv("NO_COLOR", "1")
+    core.print_header("Scan \x9b31meverything\x9b0m")
+    out = capsys.readouterr().out
+    assert "\x9b" not in out and "\x1b" not in out
+    rails = [ln for ln in out.splitlines() if "=" * 10 in ln or "═" * 10 in ln]
+    assert len(rails) >= 2
+    assert len({len(rails[0]), len(rails[-1])}) == 1
+
+
+def test_print_summary_neutralizes_keys_and_values(monkeypatch, capsys):
+    # #58: print_summary wrote keys and non-highlighted values without
+    # color(); both must sanitize or a stats key can carry OSC hyperlinks.
+    monkeypatch.setenv("NO_COLOR", "1")
+    core.print_summary({"good": 1, "bad\x9bkey": 0, "path": "x\x1b]8;;http://x\x07y"})
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\x9b" not in out and "\x07" not in out
+    assert "bad^[key" in out
+
+
+def test_single_line_drops_c1_and_esc_in_framed_rows(monkeypatch, capsys):
+    # #58: the C1 range passed _single_line's C0/DEL filter straight into
+    # framed rows (the frame survived but the controls reached the terminal);
+    # drops must keep every rendered row one uniform cell width (#47 shape).
+    menu.box_menu("T\x9b3m\x1b0m", [("S\x9b", ["item\x1b[31mx", "keep  spaces"])])
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.strip()]
+    assert len({menu._cell_width(ln) for ln in lines}) == 1
+    joined = "\n".join(lines)
+    assert "\x1b" not in joined and "\x9b" not in joined
+    assert "item[31mx" in joined and "T3m0m" in joined
+
+
+def test_pager_plain_path_prints_caret_pictures(monkeypatch, capsys):
+    # #58: the plain path printed captured content raw while the curses path
+    # one branch over stripped \x00 and \r; both sanitize in parity now.
+    monkeypatch.setattr(menu, "_USE_CURSES", False)
+    monkeypatch.setattr(menu, "_pause", lambda: None)
+    menu.tui_page("t", "line1\x1b[31mRED\nline2\x9b0m\r\nline3\x00x")
+    out = capsys.readouterr().out
+    for ctrl in ("\x1b", "\x9b", "\r", "\x00"):
+        assert ctrl not in out
+    assert "line1^[[" + "31mRED" in out
+    assert "line2^[" + "0m" in out
+    assert "line3x" in out
+
+
+def test_pager_curses_path_draws_caret_pictures(monkeypatch):
+    # #58: the curses pager sanitizes before measuring line widths, so pan
+    # and truncate math sees the same cells the terminal will show.
+    scr = _FakeScr(["q"], h=24, w=80)
+    monkeypatch.setattr(menu.curses, "color_pair", lambda n: n << 8)
+    monkeypatch.setattr(menu.curses, "wrapper", lambda boot: boot(scr))
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    menu.tui_page("t", "bad\x1b[31mline\x9b0m\nplain")
+    drawn = "".join(t for _y, _x, t in scr.drawn)
+    assert "\x1b" not in drawn and "\x9b" not in drawn
+    assert "bad^[[" + "31mline" in drawn
+    assert "plain" in drawn

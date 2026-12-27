@@ -96,6 +96,35 @@ def _cell_width(text: str) -> int:
     return sum(_char_cells(ch) for ch in text)
 
 
+def _caret_picture(ch: str) -> str:
+    """The classic two-cell control picture for one control character: C0
+    codes map to ^@..^_, ESC and the C1 CSI (0x9B) both map to ^[, and DEL
+    maps to ^?."""
+    if ord(ch) == 0x7F:
+        return "^?"
+    return "^" + chr(0x40 + (ord(ch) & 0x1F))
+
+
+def _sanitize_controls(text: str) -> str:
+    """Neutralize terminal-executing controls in untrusted text (#58): ESC,
+    the whole C1 range (0x80-0x9F), DEL, and C0 controls other than \\n and
+    \\t render as caret pictures, so book strings, filenames, and captured
+    output can style or steer a terminal only by appearing to. Legitimate
+    layout whitespace (\\n, \\t) passes through; framed single-line rows
+    keep their own flattening (#47)."""
+    if not any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in text):
+        return text
+    out: list[str] = []
+    for ch in text:
+        if ch in ("\n", "\t"):
+            out.append(ch)
+        elif ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F:
+            out.append(_caret_picture(ch))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 # ANSI Colors
 RED = "\033[31m"
 GREEN = "\033[32m"
@@ -163,6 +192,10 @@ def _use_color() -> bool:
 
 
 def color(text: str, code: str) -> str:
+    # The payload is untrusted data: embedded ESC/C1/control characters
+    # render as caret pictures instead of executing on the terminal (#58),
+    # with or without the color gate.
+    text = _sanitize_controls(text)
     return f"{code}{text}{RESET}" if _use_color() else text
 
 
@@ -195,12 +228,16 @@ def error(msg: str) -> str:
 
 
 def dry_run(msg: str) -> str:
+    msg = _sanitize_controls(msg)
     if _active_theme() == "hacker":
         return f"{color('[SIM]', YELLOW_BRIGHT)} {msg}"
     return f"{color('[DRY]', YELLOW)} {msg}"
 
 
 def print_header(title: str) -> None:
+    # The title is untrusted data: neutralize before the width math so the
+    # rails stay aligned and no control reaches the terminal (#58).
+    title = _sanitize_controls(title)
     if _active_theme() == "hacker":
         # A dim-green scanline frame around a bright-green readout label;
         # measured in display cells so CJK and long titles keep the top
@@ -232,17 +269,19 @@ def print_summary(stats: dict[str, object]) -> None:
     if _active_theme() == "hacker":
         tqdm.write(color("\n[ READOUT ]", GREEN_DIM))
         for k, v in stats.items():
+            key = _sanitize_controls(k)
             # bool subclasses int: True must not highlight as a positive count (#44).
             if isinstance(v, int) and not isinstance(v, bool) and v > 0:
-                tqdm.write(f"  {k}: {color(str(v), GREEN_BRIGHT)}")
+                tqdm.write(f"  {key}: {color(str(v), GREEN_BRIGHT)}")
             else:
-                tqdm.write(f"  {k}: {v}")
+                tqdm.write(f"  {key}: {_sanitize_controls(str(v))}")
         tqdm.write(color("[ /READOUT ]\n", GREEN_DIM))
         return
     tqdm.write(color("\n--- SUMMARY ---", BOLD))
     for k, v in stats.items():
+        key = _sanitize_controls(k)
         if isinstance(v, int) and not isinstance(v, bool) and v > 0:
-            tqdm.write(f"  {k}: {color(str(v), GREEN)}")
+            tqdm.write(f"  {key}: {color(str(v), GREEN)}")
         else:
-            tqdm.write(f"  {k}: {v}")
+            tqdm.write(f"  {key}: {_sanitize_controls(str(v))}")
     tqdm.write(color("===============\n", BOLD))

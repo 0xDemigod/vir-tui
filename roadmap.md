@@ -48,6 +48,10 @@ parked below.
   `tui_select`, #51 automatic ASCII glyph and prefix fallback on non-UTF-8
   stdout, and #55 removal of dead `menu._out_note` plus `DeprecationWarning`
   on `FALLBACK` for 3.0.
+- **2.8.1 (2026-12-27 issue sweep)**: #58 untrusted terminal controls never
+  execute: caret-picture neutralization across the core formatters, parity
+  filtering on the pager's plain path, and C1 drops in framed single-line
+  rows, with the trusted/untrusted rendering policy documented in spec.md.
 
 ## Open / parked
 

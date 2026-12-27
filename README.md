@@ -36,7 +36,7 @@ with vir_tui.interactive_session():  # owns the curses screen, or degrades to te
             print(vir_tui.info(f"Picked {choice}"))  # the formatters return strings
 ```
 
-Every widget degrades to plain text without curses or a TTY: menus become numbered typed lists, the pager prints, prompts read from stdin, and `progress_box` stays silent when piped (`progress()` follows tqdm, which reports on stderr, in text mode). On non-UTF-8 locales where stdout cannot encode box-drawing characters or status icons, default glyphs and prefixes fall back automatically to ASCII.
+Every widget degrades to plain text without curses or a TTY: menus become numbered typed lists, the pager prints, prompts read from stdin, and `progress_box` stays silent when piped (`progress()` follows tqdm, which reports on stderr, in text mode). On non-UTF-8 locales where stdout cannot encode box-drawing characters or status icons, default glyphs and prefixes fall back automatically to ASCII. Untrusted text is safe to render: ESC, C1, DEL, and stray C0 controls never reach the terminal raw (formatter payloads and pager content show caret pictures, framed labels drop them), while legitimate Unicode passes through untouched.
 
 ## Features
 
