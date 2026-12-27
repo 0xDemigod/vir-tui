@@ -64,6 +64,10 @@ If vir-tui's useful to you and you'd like to chip in:
   bc1qkge6zr45tzqfwfmvma2ylumt6mg7wlwmhr05yv
   ```
 
+## On the site
+
+The [vir-tui entry](https://virinvictus.github.io/codex/vir-tui/) in the Vir Invictus software catalogue.
+
 ## License
 
 GPL-3.0-or-later.
