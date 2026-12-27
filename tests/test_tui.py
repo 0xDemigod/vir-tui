@@ -1,11 +1,12 @@
 import os
 import pty
+import re
 import select
 import subprocess
 import sys
 import time
 
-from vir_tui import core, menu
+from vir_tui import core, menu, richtext
 
 import pytest
 import vir_tui
@@ -2854,3 +2855,211 @@ def test_pager_curses_path_draws_caret_pictures(monkeypatch):
     assert "\x1b" not in drawn and "\x9b" not in drawn
     assert "bad^[[" + "31mline" in drawn
     assert "plain" in drawn
+
+
+# --- 2.9.0 (#56): rich text model, HTML adapter, renderer, panels --------------
+
+
+def test_html_adapter_allowlist_and_degradation():
+    # #56: the semantic allowlist maps to styles and blocks; unknown tags
+    # are transparent containers; script/style content drops; attributes
+    # never render (links degrade to text, images to alt text).
+    doc = richtext.html_to_document(
+        "<h2>Title</h2><p><b>bold</b> and <strong>strong</strong>, "
+        "<i>it</i>/<em>em</em>, <u>u</u>, <s>s</s>/<del>del</del>, "
+        "<code>code</code>.</p>"
+        "<ul><li>one</li><li>two</li></ul><ol><li>first</li><li>second</li></ol>"
+        "<blockquote>quoted</blockquote><pre>a  b</pre>"
+        "<p><a href='http://x'>link text</a><img src='x' alt='alt text'>tail</p>"
+        "<script>alert(1)</script><style>.x{}</style><p>after</p>"
+    )
+    kinds = [type(b).__name__ for b in doc.blocks]
+    assert kinds == [
+        "Heading",
+        "Paragraph",
+        "ListItem",
+        "ListItem",
+        "ListItem",
+        "ListItem",
+        "Quote",
+        "Paragraph",
+        "Paragraph",
+        "Paragraph",
+    ]
+    para = doc.blocks[1].spans
+    assert richtext.Span("bold", richtext.Style(bold=True)) in para
+    assert richtext.Span("em", richtext.Style(italic=True)) in para
+    assert richtext.Span("del", richtext.Style(strike=True)) in para
+    assert richtext.Span("code", richtext.Style(code=True)) in para
+    # Ordered list markers count; bullets stay dashes.
+    assert doc.blocks[4].marker == "1." and doc.blocks[5].marker == "2."
+    assert doc.blocks[2].marker == "-"
+    assert doc.blocks[6].spans[0].text == "quoted"
+    # pre keeps interior spaces as one Paragraph with the flag set.
+    assert doc.blocks[7].preformatted is True
+    assert doc.blocks[7].spans[0].text == "a  b"
+    # The link's href never renders; the image degrades to its alt text.
+    link_para = "".join(s.text for s in doc.blocks[8].spans)
+    assert "link text" in link_para and "href" not in link_para
+    assert "alt text" in link_para
+    all_text = "".join(s.text for b in doc.blocks for s in b.spans)
+    assert "alert(1)" not in all_text and ".x{}" not in all_text
+    assert "after" in all_text
+
+
+def test_html_adapter_nested_styles_entities_and_controls():
+    # #56: nested inline tags combine; entities decode; and untrusted
+    # control sequences in the markup are neutralized before becoming spans.
+    doc = richtext.html_to_document(
+        "<p><b><i>both</i></b> &amp; &lt;tag&gt; tail "
+        "<span class='x'>unknown ok</span></p><p>x\x1b[31my\x9b2J</p>"
+    )
+    assert (
+        richtext.Span("both", richtext.Style(bold=True, italic=True))
+        in doc.blocks[0].spans
+    )
+    plain = "".join(s.text for s in doc.blocks[0].spans)
+    assert "& <tag> tail" in plain and "unknown ok" in plain
+    for span in doc.blocks[1].spans:
+        assert "\x1b" not in span.text and "\x9b" not in span.text
+    assert "^[" in doc.blocks[1].spans[0].text
+
+
+def test_renderer_wraps_by_cells_and_preserves_unicode():
+    # #56: wrapping measures display cells; CJK never splits mid-character;
+    # combining marks stay with their base; long words hard-break.
+    doc = richtext.Document((richtext.Paragraph((richtext.Span("コンニチハ 世界"),)),))
+    lines = richtext.render_document(doc, 8, ansi=False)
+    for ln in lines:
+        assert menu._cell_width(ln) <= 8
+    joined = "".join(lines)
+    assert "コンニチハ" in joined and "世界" in joined
+
+    doc2 = richtext.Document(
+        (richtext.Paragraph((richtext.Span("e\u0301clair abcdefghij"),)),)
+    )
+    lines2 = richtext.render_document(doc2, 5, ansi=False)
+    assert lines2[0].startswith("e\u0301")  # the mark stays with its base
+    # "eclair" overflows width 5 and hard-breaks, so the r wraps alone.
+    assert lines2[0] == "e\u0301clai" and lines2[1] == "r"
+    assert lines2[2] == "abcde" and lines2[3] == "fghij"
+
+
+def test_renderer_ansi_resets_and_gates(monkeypatch):
+    # #56: styled runs re-emit their codes on wrapped lines with a hard
+    # reset after each run; NO_COLOR and a live session both take plain.
+    doc = richtext.Document(
+        (
+            richtext.Paragraph(
+                (richtext.Span("aaa bbb ccc", richtext.Style(bold=True)),)
+            ),
+        )
+    )
+    lines = richtext.render_document(doc, 7, ansi=True)
+    assert len(lines) >= 2
+    for ln in lines:
+        assert ln.count("\x1b[") == 2 * ln.count("\x1b[0m")
+        assert ln.startswith("\x1b[1m")  # style re-emitted, never leaked
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert not any("\x1b" in ln for ln in richtext.render_document(doc, 7))
+    monkeypatch.delenv("NO_COLOR")
+    monkeypatch.setattr(menu, "tui_active", lambda: True)
+    assert not any("\x1b" in ln for ln in richtext.render_document(doc, 7))
+
+
+def test_renderer_headings_lists_quotes_and_pre():
+    doc = richtext.Document(
+        (
+            richtext.Heading(2, (richtext.Span("Head"),)),
+            richtext.ListItem("-", 0, (richtext.Span("one"),)),
+            richtext.ListItem("1.", 1, (richtext.Span("two"),)),
+            richtext.Quote((richtext.Span("said"),)),
+            richtext.Paragraph((richtext.Span("a\nb"),), preformatted=True),
+        )
+    )
+    lines = richtext.render_document(doc, 20, ansi=False)
+    assert lines[0] == "Head"
+    assert lines[1] == "- one"
+    assert lines[2] == "  1. two"
+    assert lines[3] == "> said"
+    assert "a" in lines and "b" in lines
+
+
+def test_panel_golden_and_geometry(monkeypatch):
+    # #56: the tiny panel is golden; full panels keep every row one width;
+    # the themed glyph table restyles frames like the rest of the library.
+    tiny = richtext.panel_lines("T", width=20, ansi=False)
+    assert tiny == [
+        "  ╔══[ T ]═══════════╗",
+        "  ╚══════════════════╝",
+    ]
+    doc = richtext.Document((richtext.Paragraph((richtext.Span("Hello world"),)),))
+    rows = richtext.panel_lines(
+        "Book",
+        subtitle="Sub",
+        body=doc,
+        metadata=(("Size", "2.1 MB"),),
+        width=40,
+        ansi=False,
+    )
+    assert rows[0] == "  ╔" + "═" * 2 + "[ Book ]" + "═" * 28 + "╗"
+    assert rows[-1] == "  ╚" + "═" * 38 + "╝"
+    inner = {menu._cell_width(ln[4:-2]) for ln in rows[1:-1]}
+    assert inner == {36}
+    assert any("Sub" in ln for ln in rows)
+    assert any("Hello world" in ln for ln in rows)
+    assert any("Size: 2.1 MB" in ln for ln in rows)
+
+    monkeypatch.setattr(menu, "_GLYPHS", {})
+    menu.configure_theme(preset="hacker")
+    try:
+        hacker = richtext.panel_lines("T", width=20, ansi=False)
+        assert hacker[0].startswith("  ┏")
+    finally:
+        menu.configure_theme(preset="default")
+
+
+def test_panel_ansi_padding_ignores_escape_codes():
+    # #56: styled panel rows pad by visible cells, so SGR codes never
+    # distort the frame geometry.
+    doc = richtext.Document(
+        (richtext.Paragraph((richtext.Span("hi", richtext.Style(bold=True)),)),)
+    )
+    rows = richtext.panel_lines("T", body=doc, width=24, ansi=True)
+    assert len({len(ln) for ln in rows[1:-1]}) == 1
+    assert any("\x1b[1mhi\x1b[0m" in ln for ln in rows)
+
+
+def test_panel_overflow_title_and_narrow_width():
+    # #56: a title too wide for the top rail drops to its own centered row
+    # and the frame stays intact at narrow widths.
+    rows = richtext.panel_lines("A very long panel title indeed", width=16, ansi=False)
+    assert len(rows) >= 3
+    assert len({len(ln) for ln in rows}) == 1
+    assert rows[0] == "  ╔══════════════╗"
+    assert any("A very" in ln for ln in rows[1:-1])
+
+
+def test_panel_untrusted_strings_never_execute(monkeypatch):
+    # #56 + #58: titles, subtitles, metadata, and HTML bodies cannot carry
+    # terminal controls through the panel.
+    doc = richtext.html_to_document("<p>body\x1b[31mtext</p>")
+    rows = richtext.panel_lines(
+        "T\x9b3m",
+        subtitle="s\x1bit",
+        body=doc,
+        metadata=(("k\x9b", "v\x1b]8;;x\x07"),),
+        width=30,
+        ansi=True,
+    )
+    # The library may emit its OWN SGR styling; strip those first, then
+    # no control of any kind may remain.
+    joined = re.sub(r"\x1b\[[0-9;]*m", "", "\n".join(rows))
+    for ctrl in ("\x1b", "\x9b", "\x07"):
+        assert ctrl not in joined
+
+
+def test_print_panel_writes_stdout(capsys):
+    richtext.print_panel("T", metadata=(("k", "v"),), width=20, ansi=False)
+    out = capsys.readouterr().out
+    assert out.startswith("  ╔") and "k: v" in out and out.endswith("╝\n")

@@ -52,6 +52,10 @@ parked below.
   execute: caret-picture neutralization across the core formatters, parity
   filtering on the pager's plain path, and C1 drops in framed single-line
   rows, with the trusted/untrusted rendering policy documented in spec.md.
+- **2.9.0 (2026-12-27 issue sweep)**: #56 the rich text surface: typed
+  document model, strict-allowlist HTML adapter for untrusted Calibre-style
+  markup, display-cell renderer with per-run ANSI resets, and framed
+  panel/card printers on the theme glyph and cell helpers.
 
 ## Open / parked
 

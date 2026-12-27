@@ -47,6 +47,7 @@ Every widget degrades to plain text without curses or a TTY: menus become number
 - **Progress**: `progress(total, desc)` is session-aware (a curses progress box during a session, the tqdm re-export in text mode); `progress_box()` is the curses box by itself, with a tqdm-like API and a pipe-safe text fallback (silent whenever stdout is not a TTY).
 - **Sessions**: `interactive_session()` context manager owning the curses screen lifecycle (open, degrade, close, KeyboardInterrupt cleanup); `tui_active()` and `text_mode()` report the state, and the formatters drop ANSI while a session owns the terminal.
 - **Formatters**: consistent `success`, `info`, `warn`, `error` styling across apps.
+- **Rich text panels**: an opt-in typed document model (`Style`/`Span`/`Document`), a strict-allowlist HTML adapter for untrusted markup, a display-cell renderer with per-run ANSI resets, and framed `panel_lines`/`print_panel` cards reusing the theme glyphs; every chunk passes the control-safety policy.
 - **Prompts**: `ask`, `ask_yn`, `confirm`, `prompt_int`, `prompt_float`, `prompt_out`, `prompt_path`, plus `out_note` for "where did my report go" footers and `flash()` for one-line notices.
 - **Capture**: `run_with_capture` runs a callable synchronously while buffering its stdout and stderr in memory, then opens `tui_page` on the captured output (appending `footer` on success, or pausing when empty).
 
