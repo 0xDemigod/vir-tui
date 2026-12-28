@@ -3443,13 +3443,13 @@ def test_place_image_chunks_and_pairs_with_delete(monkeypatch, capsys):
 
     _graphics_enabled(monkeypatch)
     image_id = graphics.place_image(b"JPEG!" * 2000, columns=20, rows=6)
-    assert image_id == 1
+    assert image_id >= 1  # urandom-seeded per process (2026-12-28 id reuse fix)
     stream = capsys.readouterr().out
     # The APC wraps every chunk (the head carries the geometry and id),
     # and only the last chunk closes the continuation: 10000 source
     # bytes are 13336 base64 chars, ceil(13336/4096) = 4 chunks.
     assert stream.count("\x1b_G") == 4
-    assert "i=1" in stream and "c=20" in stream and "r=6" in stream
+    assert f"i={image_id}" in stream and "c=20" in stream and "r=6" in stream
     # No empty control fields: ",," made Ghostty reject the whole
     # transmission silently under q=2 (live smoke 2026-12-28).
     assert ",," not in stream
@@ -3561,8 +3561,16 @@ def test_transmit_placeholders_and_grid(monkeypatch, capsys):
     assert len(grid) == 20
     assert all(chr(0x10EEEE) in line for line in grid)
     assert "\x1b[38;2;" in grid[0]  # the id in 24-bit SGR fg
-    # Row diacritics cycle; each row's first cell carries one.
+    # Row diacritics are kitty's real table indexed by row -- NOT a
+    # cycling stub (the 7-char stub made rows 8+ re-render rows 1-7,
+    # live smoke 2026-12-28: the cover came out a corrupted strip).
     assert chr(0x0305) in grid[0]
+    assert chr(0x030D) in grid[1]
+    assert chr(0x030E) in grid[2]
+    with pytest.raises(ValueError):  # past the table's 297-row reach
+        graphics.transmit_image_placeholders(b"PNG!", columns=26, rows=298)
+    with pytest.raises(ValueError):
+        graphics.placeholder_lines(26, 298, image_id)
 
 
 def test_placeholders_disabled_are_balanced_nones(monkeypatch, capsys):

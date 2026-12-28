@@ -1,3 +1,21 @@
+# 2.14.1 (2026-12-28): The real diacritic table and per-process image ids
+
+Two live-smoke failures of the placeholder grid, both fixed:
+
+- **Row diacritics**: the grid shipped with a 7-character cycling
+  diacritic list. Kitty decodes each row's number from the diacritic on
+  its first cell, so rows 8+ re-decoded as rows 1-7 and a card cover
+  rendered as a corrupted strip (the first rows repeated down the
+  image). The table is now kitty's own UnicodeData-derived list, the
+  same 297 entries kittytgp ships, verified entry-for-entry against
+  `rowcolumn_diacritics.txt`; grids taller than the table's reach are a
+  strict `ValueError` instead of a wrong image.
+- **Image ids**: the id counter restarted at 1 in every process, and
+  Kitty keys on-screen images by id, so a second `--show-card` run
+  replaced the first run's cover. Ids now seed from `os.urandom` (24
+  bits, matching the SGR foreground carrier), so separate runs mint
+  separate images; a same-process counter still walks upward.
+
 # 2.14.0 (2026-12-28): Unicode-placeholder display: images inside the text flow
 
 The architecture fix for the #59/#362 beside-layout work, after the cursor-anchored approach failed its live smoke (the image anchored at a stale grid row and covered the host's text — graphics draw over text at z>=0, cursor dances fight scrolling, and every fix fought the last one).

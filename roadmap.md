@@ -61,6 +61,15 @@ parked below.
   visible-only bulk actions, detail and diff panes (unified, side-by-side
   on wide terminals), curses loop and text command-loop fallback, and the
   write-free result contract.
+- **2.11.0-2.14.1 (2026-12-27/28, the screen-and-graphics line)**: #58
+  caret-picture neutralization for untrusted controls, rich text drawn
+  into the session screen, boxed-prompt mid-string editing, and the
+  Kitty graphics surface: `place_image`/block/beside placements, the
+  `a=T` display action and wire-format fixes, `reserve_rows`, and the
+  U=1 Unicode-placeholder architecture (`transmit_image_placeholders` +
+  `placeholder_lines`) with kitty's real 297-entry row-diacritic table
+  (a 7-char stub corrupted rows 8+) and urandom-seeded image ids (a
+  fresh process re-sending id 1 overwrote the previous run's image).
 
 ## Open / parked
 
