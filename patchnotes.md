@@ -1,3 +1,19 @@
+# 2.14.2 (2026-12-29): Keep rich-text panels within their frame
+
+- **Panel geometry (#78)**: calculate padding from unstyled runs, then
+  emit SGR, so styled and plain rows have the same display-cell width.
+  Long subtitles and metadata wrap inside the frame; widths below five
+  cells clamp to five. Already-fitting field spacing is unchanged.
+- **Narrow rich text (#79, width portion)**: shorten list indentation and
+  quote prefixes before wrapping so usable text is not clipped away by
+  an oversized prefix. Literal tabs become spaces before measurement;
+  preformatted tabs use four-column stops. A glyph too wide to fit in
+  the panel's body is clipped rather than crossing the border.
+- **Tests**: exercise styled and plain geometry, CJK and long fields,
+  narrow and deeply nested prefixes, and tab whitespace.
+
+Thanks to @iyuzhang for the panel-width fix and regression tests.
+
 # 2.14.1 (2026-12-28): The real diacritic table and per-process image ids
 
 Two live-smoke failures of the placeholder grid, both fixed:
