@@ -3415,7 +3415,175 @@ def test_queue_default_id_and_sort_key(monkeypatch):
     drawn = [t for _y, _x, t in scr2.drawn]
     assert any(t.strip().startswith(">") and "aaa" in t for t in drawn)
     assert res2 is not None
+    assert [r.id for r in res2] == ["x", "y", "z"]
     assert {r.id: r.decision for r in res2}["y"] == review.Decision.ACCEPT
+
+
+def test_queue_fallback_sorts_only_the_display(monkeypatch, capsys):
+    items = [review.ReviewItem("x", "bbb"), review.ReviewItem("y", "aaa")]
+    monkeypatch.setattr(menu, "_USE_CURSES", False)
+    commands = iter(["a 1", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: next(commands))
+    result = review.review_queue(
+        "Queue", items, sort_key=lambda it: it.label, default_id="x"
+    )
+    output = capsys.readouterr().out
+    assert "1. [ ] aaa" in output and ">2. [ ] bbb" in output
+    assert result == [
+        review.ReviewResult("x", review.Decision.PENDING),
+        review.ReviewResult("y", review.Decision.ACCEPT),
+    ]
+
+
+def test_queue_rejects_duplicate_ids_before_prompting(monkeypatch):
+    monkeypatch.setattr(menu, "_USE_CURSES", False)
+    monkeypatch.setattr(builtins, "input", lambda prompt: "c")
+    with pytest.raises(ValueError, match="unique"):
+        review.review_queue("Q", [review.ReviewItem("x", s) for s in ("a", "b")])
+
+
+def test_queue_fits_wide_text_to_screen_cells(monkeypatch):
+    class StrictScreen(_FakeScr):
+        def addstr(self, y, x, text, attr=0):
+            assert x + core._cell_width(text) <= self.w
+            super().addstr(y, x, text, attr)
+
+    text = "日本語" * 12
+    item = review.ReviewItem(
+        "x", text, detail=text, diff=review.DiffView("old", text, filename=text)
+    )
+    screen = StrictScreen(["v", "\t", "q"], w=20)
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    monkeypatch.setattr(menu, "_with_screen", lambda run: run(screen))
+    assert review.review_queue(text, [item]) is None
+    drawn = [line for _, _, line in screen.drawn]
+    assert any(">[ ] 日本語" in line for line in drawn)
+    assert any(" +日本語" in line for line in drawn)
+
+
+def test_queue_side_by_side_pads_and_clips_by_cells():
+    wide = "界" * 30
+    view = review.DiffView(
+        f"{wide}\nsame\n短", "new\nsame\n" + "新" * 30, filename=wide
+    )
+    rows = review._diff_lines(view, side_by_side=True, width=47)
+    assert all(core._cell_width(row) <= 47 for row in rows)
+    first, second = [row for row in rows if "|" in row]
+    assert "界" in first and "新" in second
+    assert core._cell_width(first.split("|")[0]) == core._cell_width(
+        second.split("|")[0]
+    )
+
+
+def test_queue_curses_failure_keeps_decisions(monkeypatch):
+    items = [review.ReviewItem("x", "first"), review.ReviewItem("y", "second")]
+    screen = _FakeScr(["r"])
+
+    def read_key():
+        if (key := next(screen.keys, None)) is None:
+            raise menu.curses.error("screen lost")
+        return key
+
+    monkeypatch.setattr(screen, "get_wch", read_key)
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    monkeypatch.setattr(menu, "_with_screen", lambda run: run(screen))
+    monkeypatch.setattr(menu, "close_screen", lambda: None)
+    monkeypatch.setattr(builtins, "input", lambda prompt: "c")
+    assert review.review_queue("Q", items, default_id="y") == [
+        review.ReviewResult("x", review.Decision.PENDING),
+        review.ReviewResult("y", review.Decision.REJECT),
+    ]
+    assert not menu._USE_CURSES
+
+
+def test_queue_curses_loss_preserves_filter_and_selection(monkeypatch, capsys):
+    items = [
+        review.ReviewItem("x", "hidden"),
+        review.ReviewItem("y", "match one"),
+        review.ReviewItem("z", "match two"),
+    ]
+    screen = _FakeScr(["/", "j"])
+
+    def read_key():
+        if (key := next(screen.keys, None)) is None:
+            raise menu.curses.error("screen lost")
+        return key
+
+    monkeypatch.setattr(screen, "get_wch", read_key)
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    monkeypatch.setattr(menu, "_with_screen", lambda run: run(screen))
+    monkeypatch.setattr(menu, "_tui_prompt_str", lambda label, default: "match")
+    monkeypatch.setattr(menu, "close_screen", lambda: None)
+    commands = iter(["A", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: next(commands))
+    result = review.review_queue("Q", items)
+    output = capsys.readouterr().out
+    assert "hidden" not in output
+    assert ">2. [ ] match two" in output
+    assert result == [
+        review.ReviewResult("x", review.Decision.PENDING),
+        review.ReviewResult("y", review.Decision.ACCEPT),
+        review.ReviewResult("z", review.Decision.ACCEPT),
+    ]
+
+
+@pytest.mark.parametrize("query, expected", [("missing", False), ("match", True)])
+def test_queue_curses_loss_keeps_bulk_scope(monkeypatch, query, expected):
+    screen = _FakeScr(["/"])
+
+    def read_key():
+        if (key := next(screen.keys, None)) is None:
+            raise menu.curses.error("screen lost")
+        return key
+
+    monkeypatch.setattr(screen, "get_wch", read_key)
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    monkeypatch.setattr(menu, "_with_screen", lambda run: run(screen))
+    monkeypatch.setattr(menu, "_tui_prompt_str", lambda label, default: query)
+    monkeypatch.setattr(menu, "close_screen", lambda: None)
+    commands = iter(["A", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: next(commands))
+    assert review.review_queue("Q", [review.ReviewItem("x", "match")]) == [
+        review.ReviewResult(
+            "x", review.Decision.ACCEPT if expected else review.Decision.PENDING
+        )
+    ]
+
+
+def test_queue_curses_loss_preserves_diff_layout(monkeypatch, capsys):
+    screen = _FakeScr(["s"])
+
+    def read_key():
+        if (key := next(screen.keys, None)) is None:
+            raise menu.curses.error("screen lost")
+        return key
+
+    monkeypatch.setattr(screen, "get_wch", read_key)
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    monkeypatch.setattr(menu, "_with_screen", lambda run: run(screen))
+    monkeypatch.setattr(menu, "close_screen", lambda: None)
+    commands = iter(["diff 1", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: next(commands))
+    item = review.ReviewItem("x", "first", diff=review.DiffView("old", "new"))
+    assert review.review_queue("Q", [item]) is not None
+    assert "| new" in capsys.readouterr().out
+
+
+def test_queue_curses_loss_sanitizes_diff_filename(monkeypatch, capsys):
+    item = review.ReviewItem(
+        "x", "first", diff=review.DiffView("old", "new", filename="bad\x1b[31m.txt")
+    )
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+
+    def fail(run):
+        raise menu.curses.error("screen lost")
+
+    monkeypatch.setattr(menu, "_with_screen", fail)
+    monkeypatch.setattr(menu, "close_screen", lambda: None)
+    commands = iter(["diff 1", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: next(commands))
+    assert review.review_queue("Q", [item]) is not None
+    assert "\x1b" not in capsys.readouterr().out
 
 
 def test_queue_detail_and_diff_panes(monkeypatch):
