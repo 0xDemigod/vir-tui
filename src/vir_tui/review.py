@@ -15,10 +15,11 @@ import difflib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from itertools import zip_longest
 from typing import Any
 
 from . import menu
-from .core import _cell_width, _sanitize_controls
+from .core import _sanitize_controls
 from .menu import _single_line
 from .richtext import Document, render_document
 
@@ -86,29 +87,13 @@ def _diff_lines(view: DiffView, *, side_by_side: bool, width: int) -> list[str]:
     if side_by_side and width >= 46:
         col = max((width - 5) // 2, 8)
         matcher = difflib.SequenceMatcher(a=old, b=new, autojunk=False)
-        rows: list[str] = [header]
+        rows: list[str] = [menu._fit_cells(_single_line(header), width)]
+        marks = {"equal": " ", "replace": "|", "delete": "<", "insert": ">"}
         for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-            if tag == "equal":
-                for k in range(i2 - i1):
-                    rows.append(
-                        "  " + old[i1 + k][:col].ljust(col) + "  " + new[j1 + k][:col]
-                    )
-            else:
-                a_rows = old[i1:i2]
-                b_rows = new[j1:j2]
-                for k in range(max(len(a_rows), len(b_rows))):
-                    left = a_rows[k][:col].ljust(col) if k < len(a_rows) else " " * col
-                    right = b_rows[k][:col] if k < len(b_rows) else ""
-                    mark = (
-                        " "
-                        if tag == "equal"
-                        else (
-                            "|"
-                            if tag == "replace"
-                            else ("<" if tag == "delete" else ">")
-                        )
-                    )
-                    rows.append(left + " " + mark + " " + right)
+            for a, b in zip_longest(old[i1:i2], new[j1:j2], fillvalue=""):
+                left = menu._pad_cells(_single_line(a), col)
+                right = menu._fit_cells(_single_line(b), col)
+                rows.append(f"{left} {marks[tag]} {right}")
         return rows
     rows = [header]
     rows.extend(list(difflib.unified_diff(old, new, lineterm="", n=1))[2:])
@@ -133,10 +118,12 @@ def _visible(items: Sequence[ReviewItem], query: str) -> list[ReviewItem]:
     return [it for it in items if needle in it.label.casefold()]
 
 
-def _results(
-    items: Sequence[ReviewItem], decisions: dict[str, Decision]
-) -> list[ReviewResult]:
-    return [ReviewResult(it.id, decisions[it.id]) for it in items]
+def _initial_selection(items: Sequence[ReviewItem], default_id: str | None) -> int:
+    return next((i for i, it in enumerate(items) if it.id == default_id), 0)
+
+
+def _results(decisions: dict[str, Decision]) -> list[ReviewResult]:
+    return [ReviewResult(row_id, decision) for row_id, decision in decisions.items()]
 
 
 def review_queue(
@@ -147,7 +134,8 @@ def review_queue(
     default_id: str | None = None,
 ) -> list[ReviewResult] | None:
     """Run the decision queue and return one ``ReviewResult`` per input
-    item (in input order), or ``None`` on cancel. ``sort_key`` orders the
+    item (in input order), or ``None`` on cancel. Row IDs must be unique
+    or a ``ValueError`` is raised. ``sort_key`` orders the
     rows at construction (the library does not invent sort semantics);
     ``default_id`` starts the cursor on that row. Decisions: ``a`` accept,
     ``r`` reject, ``d`` defer, ``p`` clear; capital ``A``/``R``/``D`` apply
@@ -157,14 +145,17 @@ def review_queue(
     columns, ``c`` commits, ``q``/Esc cancels. Without curses the same
     semantics run as a command loop over stdin."""
     items = list(items)
+    # Updating a decision keeps its insertion order, independent of display order.
+    decisions: dict[str, Decision] = {it.id: Decision.PENDING for it in items}
+    if len(decisions) != len(items):
+        raise ValueError("ReviewItem IDs must be unique")
     if sort_key is not None:
         items.sort(key=sort_key)
-    decisions: dict[str, Decision] = {it.id: Decision.PENDING for it in items}
     if not items:
         return []
     if menu._USE_CURSES:
         return _queue_curses(title, items, decisions, default_id)
-    return _queue_fallback(title, items, decisions)
+    return _queue_fallback(title, items, decisions, default_id)
 
 
 # =====================================
@@ -184,12 +175,7 @@ def _queue_curses(
 
     def _run(stdscr):
         menu._curs_set(0)
-        sel = 0
-        if default_id is not None:
-            for i, it in enumerate(items):
-                if it.id == default_id:
-                    sel = i
-                    break
+        sel = _initial_selection(items, default_id)
         query = ""
         pane: str | None = None  # None | "detail" | "diff"
         side_by_side = False
@@ -200,7 +186,9 @@ def _queue_curses(
                 sel = max(len(shown) - 1, 0)
             stdscr.erase()
             h, w = stdscr.getmaxyx()
-            menu.safe_addstr(stdscr, 0, 0, f" {title} ", curses.A_REVERSE)
+            menu.safe_addstr(
+                stdscr, 0, 0, menu._fit_cells(f" {title} ", w), curses.A_REVERSE
+            )
             status = f" filter:{query}" if query else ""
             if pane == "diff" and side_by_side and w < 46:
                 side_by_side = False
@@ -213,7 +201,7 @@ def _queue_curses(
                     mark = ">" if top + i == sel else " "
                     attr = curses.A_REVERSE if top + i == sel else curses.A_NORMAL
                     line = f"{mark}{badge} {_single_line(it.label)}"
-                    menu.safe_addstr(stdscr, 1 + i, 0, line[:w], attr)
+                    menu.safe_addstr(stdscr, 1 + i, 0, menu._fit_cells(line, w), attr)
             else:
                 it = shown[sel] if shown else None
                 if it is None:
@@ -232,16 +220,18 @@ def _queue_curses(
                 max_rows = max(1, h - 3)
                 top = min(top, max(0, len(lines) - max_rows))
                 for i, ln in enumerate(lines[top : top + max_rows]):
-                    menu.safe_addstr(stdscr, 1 + i, 0, f" {ln}"[:w], curses.A_NORMAL)
+                    line = menu._fit_cells(f" {_single_line(ln)}", w)
+                    menu.safe_addstr(stdscr, 1 + i, 0, line, curses.A_NORMAL)
             hints = "a/r/d decide · p clear · A/R/D visible · / filter · v detail · Tab diff · s layout · c commit · q cancel"
-            menu.safe_addstr(stdscr, h - 2, 0, (hints + status)[:w], curses.A_DIM)
+            hint_line = menu._fit_cells(hints + _single_line(status), max(0, w - 1))
+            menu.safe_addstr(stdscr, h - 2, 0, hint_line, curses.A_DIM)
             stdscr.refresh()
 
             key = stdscr.get_wch()
             if key in ("q", "Q", "\x1b", 27):
                 return None
             if key == "c":
-                return _results(items, decisions)
+                return _results(decisions)
             if key == "p":
                 if shown:
                     decisions[shown[sel].id] = Decision.PENDING
@@ -294,7 +284,11 @@ def _queue_curses(
             if key in (curses.KEY_RESIZE,):
                 continue
 
-    return menu._with_screen(_run)
+    try:
+        return menu._with_screen(_run)
+    except curses.error:
+        menu._degrade_to_text()
+        return _queue_fallback(title, items, decisions, default_id)
 
 
 # =====================================
@@ -314,13 +308,16 @@ def _print_fallback_list(
 
 
 def _queue_fallback(
-    title: str, items: list[ReviewItem], decisions: dict[str, Decision]
+    title: str,
+    items: list[ReviewItem],
+    decisions: dict[str, Decision],
+    default_id: str | None,
 ) -> list[ReviewResult] | None:
     """The command loop: same semantics as the curses loop, driven by
     stdin. EOF cancels; KeyboardInterrupt propagates like the other text
     prompts."""
     query = ""
-    sel = 0
+    sel = _initial_selection(items, default_id)
     side_by_side = False
     while True:
         shown = _visible(items, query)
@@ -341,7 +338,7 @@ def _queue_fallback(
         if cmd == "q":
             return None
         if cmd == "c":
-            return _results(items, decisions)
+            return _results(decisions)
         if cmd in _DECISION_KEYS or cmd in ("p",):
             dec = Decision.PENDING if cmd == "p" else _DECISION_KEYS[cmd]
             if arg is None or arg < 0 or arg >= len(shown):
