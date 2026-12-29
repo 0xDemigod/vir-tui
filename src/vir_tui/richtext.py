@@ -23,6 +23,7 @@ from .core import _cell_width, _sanitize_controls, _use_color
 from .menu import (
     CP_ITEM,
     _center_cells,
+    _fit_cells,
     _glyph,
     _hfill,
     _single_line,
@@ -649,8 +650,19 @@ def draw_document(
 def _frame_row(runs: Sequence[tuple[str, Style]], iw: int, *, ansi: bool) -> str:
     """One inner row: padded to ``iw`` visible cells before styling, then
     framed. Escape codes never distort the geometry."""
-    padded = list(runs)
-    pad = iw - _runs_width(padded)
+    padded = []
+    pad = iw
+    for text, style in runs:
+        # Clip a list prefix or wide glyph that cannot fit even on its own.
+        cells = _cell_width(text)
+        if cells > pad:
+            clipped = _fit_cells(text, pad)
+            if clipped:
+                padded.append((clipped, style))
+                pad -= _cell_width(clipped)
+            break
+        padded.append((text, style))
+        pad -= cells
     if pad > 0:
         padded.append((" " * pad, Style()))
     rendered = _emit_ansi(padded) if ansi else "".join(t for t, _s in padded)
@@ -669,11 +681,13 @@ def panel_lines(
     """A framed panel/card: caller-supplied title, optional subtitle, an
     optional rich-text body Document, and optional ``(key, value)``
     metadata rows. ``width`` is the outer frame in display cells; body
-    text wraps inside it. Styling follows the standard color gate unless
+    text, subtitle and metadata wrap inside it. The minimum width is five
+    cells. Styling follows the standard color gate unless
     ``ansi`` forces it; frame glyphs follow ``configure_theme``. Domain
     fields stay out of this library: the host owns every string."""
     if ansi is None:
         ansi = _use_color()
+    width = max(5, width)
     title = _single_line(title)
     hw = width - 2
     iw = width - 4
@@ -706,22 +720,27 @@ def panel_lines(
         )
     if subtitle:
         sub = _single_line(subtitle)
-        rows.append(_frame_row([(sub, Style(dim=True))], iw, ansi=ansi))
+        rows.extend(_field_rows([(sub, Style(dim=True))], iw, ansi=ansi))
     if body is not None and subtitle:
         rows.append(_frame_row([], iw, ansi=ansi))
     if body is not None:
-        for line in render_document(body, iw, ansi=ansi):
-            rows.append(_frame_row([(line, Style())], iw, ansi=ansi))
+        for runs in _document_rows(body, iw):
+            rows.append(_frame_row(runs, iw, ansi=ansi))
     if metadata and (body is not None or subtitle):
         rows.append(_frame_row([], iw, ansi=ansi))
     for key, value in metadata:
         k = _single_line(key)
         v = _single_line(value)
-        rows.append(
-            _frame_row([(k, Style(dim=True)), (f": {v}", Style())], iw, ansi=ansi)
+        rows.extend(
+            _field_rows([(k, Style(dim=True)), (f": {v}", Style())], iw, ansi=ansi)
         )
     rows.append("  " + _glyph("bl") + _hfill(_glyph("hline"), hw) + _glyph("br"))
     return rows
+
+
+def _field_rows(runs: list[tuple[str, Style]], iw: int, *, ansi: bool) -> list[str]:
+    lines = [runs] if _runs_width(runs) <= iw else _wrap_runs(runs, iw)
+    return [_frame_row(line, iw, ansi=ansi) for line in lines]
 
 
 def print_panel(
