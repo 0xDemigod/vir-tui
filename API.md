@@ -73,7 +73,8 @@ Optional, opt-in, and conservative: one backend (the Kitty graphics protocol), h
 
 Give each row a unique `ReviewItem.id`. Duplicate IDs raise `ValueError` before
 the first prompt. Sorting affects the display only. If curses fails during
-review, the text prompt keeps the decisions already made.
+review, the text prompt keeps the decisions already made, the active filter,
+selected row, and diff layout.
 
 Opt-in generic review surface (#57); domain-neutral and write-free: the host owns every mutation and reads committed decisions out of the results. All row text passes the untrusted-text policy (#58).
 

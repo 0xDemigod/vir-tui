@@ -83,11 +83,13 @@ def _diff_lines(view: DiffView, *, side_by_side: bool, width: int) -> list[str]:
     sanitized line by line (#58)."""
     old = [_sanitize_controls(ln) for ln in view.old.replace("\r\n", "\n").split("\n")]
     new = [_sanitize_controls(ln) for ln in view.new.replace("\r\n", "\n").split("\n")]
-    header = f"--- {view.filename or 'old'} / +++ {view.filename or 'new'}"
+    header = _single_line(
+        f"--- {view.filename or 'old'} / +++ {view.filename or 'new'}"
+    )
     if side_by_side and width >= 46:
         col = max((width - 5) // 2, 8)
         matcher = difflib.SequenceMatcher(a=old, b=new, autojunk=False)
-        rows: list[str] = [menu._fit_cells(_single_line(header), width)]
+        rows: list[str] = [menu._fit_cells(header, width)]
         marks = {"equal": " ", "replace": "|", "delete": "<", "insert": ">"}
         for tag, i1, i2, j1, j2 in matcher.get_opcodes():
             for a, b in zip_longest(old[i1:i2], new[j1:j2], fillvalue=""):
@@ -172,13 +174,14 @@ def _queue_curses(
     import curses
 
     title = _single_line(title)
+    sel = _initial_selection(items, default_id)
+    query = ""
+    side_by_side = False
 
     def _run(stdscr):
+        nonlocal sel, query, side_by_side
         menu._curs_set(0)
-        sel = _initial_selection(items, default_id)
-        query = ""
         pane: str | None = None  # None | "detail" | "diff"
-        side_by_side = False
         top = 0
         while True:
             shown = _visible(items, query)
@@ -288,7 +291,11 @@ def _queue_curses(
         return menu._with_screen(_run)
     except curses.error:
         menu._degrade_to_text()
-        return _queue_fallback(title, items, decisions, default_id)
+        shown = _visible(items, query)
+        selected_id = shown[min(sel, len(shown) - 1)].id if shown else None
+        return _queue_fallback(
+            title, items, decisions, selected_id, query=query, side_by_side=side_by_side
+        )
 
 
 # =====================================
@@ -299,7 +306,7 @@ def _queue_curses(
 def _print_fallback_list(
     title: str, shown: list[ReviewItem], decisions: dict[str, Decision], sel: int
 ) -> None:
-    print(f"\n  == {title} ==")
+    print(f"\n  == {_single_line(title)} ==")
     if not shown:
         print("  (no rows match the filter)")
     for i, it in enumerate(shown):
@@ -312,18 +319,21 @@ def _queue_fallback(
     items: list[ReviewItem],
     decisions: dict[str, Decision],
     default_id: str | None,
+    *,
+    query: str = "",
+    side_by_side: bool = False,
 ) -> list[ReviewResult] | None:
     """The command loop: same semantics as the curses loop, driven by
     stdin. EOF cancels; KeyboardInterrupt propagates like the other text
     prompts."""
-    query = ""
-    sel = _initial_selection(items, default_id)
-    side_by_side = False
+    sel = _initial_selection(_visible(items, query), default_id)
     while True:
         shown = _visible(items, query)
         if sel >= len(shown):
             sel = max(len(shown) - 1, 0)
         _print_fallback_list(title, shown, decisions, sel)
+        if query:
+            print(f"  filter: {_single_line(query)}")
         try:
             raw = input(
                 "  command [a/r/d N · p N · A/R/D · f text · v N · diff N · s · c · q]: "

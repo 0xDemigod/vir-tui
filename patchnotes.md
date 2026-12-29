@@ -1,3 +1,19 @@
+# 2.14.3 (2026-12-29): Preserve review queue order and fallback scope
+
+- **Review decisions (#83)**: sort only the display, preserve input order
+  on commit, reject duplicate row IDs before prompting, and honor the
+  default selection in both interfaces.
+- **Terminal geometry**: fit labels, details, hints and side-by-side diffs
+  to display cells; wide characters no longer displace the divider.
+- **Fallback safety**: keep decisions, active filter, selected row and
+  diff layout if curses fails, and sanitize fallback titles and diff
+  filenames. Viewport navigation and the remaining control-policy work
+  are tracked separately (#76, #77).
+- **Tests**: 210 passing tests, including filtered bulk decisions after
+  screen loss, empty matches, preserved layout, and filename controls.
+
+Thanks to @bbckfy for the review-queue fixes and regression tests (PR #97).
+
 # 2.14.2 (2026-12-29): Keep rich-text panels within their frame
 
 - **Panel geometry (#78)**: calculate padding from unstyled runs, then

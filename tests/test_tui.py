@@ -3496,6 +3496,96 @@ def test_queue_curses_failure_keeps_decisions(monkeypatch):
     assert not menu._USE_CURSES
 
 
+def test_queue_curses_loss_preserves_filter_and_selection(monkeypatch, capsys):
+    items = [
+        review.ReviewItem("x", "hidden"),
+        review.ReviewItem("y", "match one"),
+        review.ReviewItem("z", "match two"),
+    ]
+    screen = _FakeScr(["/", "j"])
+
+    def read_key():
+        if (key := next(screen.keys, None)) is None:
+            raise menu.curses.error("screen lost")
+        return key
+
+    monkeypatch.setattr(screen, "get_wch", read_key)
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    monkeypatch.setattr(menu, "_with_screen", lambda run: run(screen))
+    monkeypatch.setattr(menu, "_tui_prompt_str", lambda label, default: "match")
+    monkeypatch.setattr(menu, "close_screen", lambda: None)
+    commands = iter(["A", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: next(commands))
+    result = review.review_queue("Q", items)
+    output = capsys.readouterr().out
+    assert "hidden" not in output
+    assert ">2. [ ] match two" in output
+    assert result == [
+        review.ReviewResult("x", review.Decision.PENDING),
+        review.ReviewResult("y", review.Decision.ACCEPT),
+        review.ReviewResult("z", review.Decision.ACCEPT),
+    ]
+
+
+@pytest.mark.parametrize("query, expected", [("missing", False), ("match", True)])
+def test_queue_curses_loss_keeps_bulk_scope(monkeypatch, query, expected):
+    screen = _FakeScr(["/"])
+
+    def read_key():
+        if (key := next(screen.keys, None)) is None:
+            raise menu.curses.error("screen lost")
+        return key
+
+    monkeypatch.setattr(screen, "get_wch", read_key)
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    monkeypatch.setattr(menu, "_with_screen", lambda run: run(screen))
+    monkeypatch.setattr(menu, "_tui_prompt_str", lambda label, default: query)
+    monkeypatch.setattr(menu, "close_screen", lambda: None)
+    commands = iter(["A", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: next(commands))
+    assert review.review_queue("Q", [review.ReviewItem("x", "match")]) == [
+        review.ReviewResult(
+            "x", review.Decision.ACCEPT if expected else review.Decision.PENDING
+        )
+    ]
+
+
+def test_queue_curses_loss_preserves_diff_layout(monkeypatch, capsys):
+    screen = _FakeScr(["s"])
+
+    def read_key():
+        if (key := next(screen.keys, None)) is None:
+            raise menu.curses.error("screen lost")
+        return key
+
+    monkeypatch.setattr(screen, "get_wch", read_key)
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+    monkeypatch.setattr(menu, "_with_screen", lambda run: run(screen))
+    monkeypatch.setattr(menu, "close_screen", lambda: None)
+    commands = iter(["diff 1", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: next(commands))
+    item = review.ReviewItem("x", "first", diff=review.DiffView("old", "new"))
+    assert review.review_queue("Q", [item]) is not None
+    assert "| new" in capsys.readouterr().out
+
+
+def test_queue_curses_loss_sanitizes_diff_filename(monkeypatch, capsys):
+    item = review.ReviewItem(
+        "x", "first", diff=review.DiffView("old", "new", filename="bad\x1b[31m.txt")
+    )
+    monkeypatch.setattr(menu, "_USE_CURSES", True)
+
+    def fail(run):
+        raise menu.curses.error("screen lost")
+
+    monkeypatch.setattr(menu, "_with_screen", fail)
+    monkeypatch.setattr(menu, "close_screen", lambda: None)
+    commands = iter(["diff 1", "c"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: next(commands))
+    assert review.review_queue("Q", [item]) is not None
+    assert "\x1b" not in capsys.readouterr().out
+
+
 def test_queue_detail_and_diff_panes(monkeypatch):
     # #57: v opens the detail pane (rich or plain), Tab opens the diff pane
     # (unified by default), s flips a wide diff to side-by-side columns.
