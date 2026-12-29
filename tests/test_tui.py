@@ -3070,14 +3070,91 @@ def test_panel_golden_and_geometry(monkeypatch):
 
 
 def test_panel_ansi_padding_ignores_escape_codes():
-    # #56: styled panel rows pad by visible cells, so SGR codes never
-    # distort the frame geometry.
-    doc = richtext.Document(
-        (richtext.Paragraph((richtext.Span("hi", richtext.Style(bold=True)),)),)
+    doc = richtext.html_to_document(
+        "<p><b>hi</b> <i>there</i> <u>你好</u> <code>x</code></p><p>plain</p>"
     )
     rows = richtext.panel_lines("T", body=doc, width=24, ansi=True)
-    assert len({len(ln) for ln in rows[1:-1]}) == 1
-    assert any("\x1b[1mhi\x1b[0m" in ln for ln in rows)
+    plain = [re.sub(r"\x1b\[[0-9;]*m", "", row) for row in rows]
+    assert plain == richtext.panel_lines("T", body=doc, width=24, ansi=False)
+    assert {menu._cell_width(row) for row in plain} == {26}
+    assert any("\x1b[1mhi\x1b[0m" in row for row in rows)
+
+
+@pytest.mark.parametrize("ansi", [False, True])
+def test_panel_wraps_long_subtitle_and_metadata(ansi):
+    rows = richtext.panel_lines(
+        "T",
+        subtitle="标题" * 8,
+        metadata=(("LongKey", "A" * 40), ("名字" * 6, "结束")),
+        width=20,
+        ansi=ansi,
+    )
+    plain = [re.sub(r"\x1b\[[0-9;]*m", "", row) for row in rows]
+    assert {menu._cell_width(row) for row in plain} == {22}
+    content = "".join(row[4:-2].strip() for row in plain[1:-1])
+    assert (
+        content.replace(" ", "")
+        == "标题" * 8 + "LongKey:" + "A" * 40 + "名字" * 6 + ":结束"
+    )
+
+
+def test_panel_keeps_fitting_fields_verbatim():
+    rows = richtext.panel_lines(
+        "T", subtitle="a  b", metadata=(("x", "1  2"),), width=14, ansi=False
+    )
+    assert rows[1] == "  ║ a  b       ║"
+    assert rows[-2] == "  ║ x: 1  2    ║"
+
+
+@pytest.mark.parametrize("width", [3, 5, 6, 8])
+def test_panel_narrow_frame_with_wide_text(width):
+    doc = richtext.Document((richtext.Quote((richtext.Span("宽"),)),))
+    rows = richtext.panel_lines("T", body=doc, subtitle="中文", width=width, ansi=False)
+    assert {menu._cell_width(row) for row in rows} == {max(5, width) + 2}
+
+
+@pytest.mark.parametrize("width", [5, 6, 7, 8, 12, 20])
+def test_panel_narrow_prefix_preserves_fitting_body_text(width):
+    # A prefix may be wider than the entire body. Shorten it before
+    # wrapping instead of letting it displace the actual content.
+    doc = richtext.Document(
+        (
+            richtext.Quote((richtext.Span("abc", richtext.Style(bold=True)),)),
+            richtext.ListItem(
+                "123.", 5, (richtext.Span("xyz宽", richtext.Style(italic=True)),)
+            ),
+        )
+    )
+    styled = richtext.panel_lines("T", body=doc, width=width, ansi=True)
+    plain = [re.sub(r"\x1b\[[0-9;]*m", "", row) for row in styled]
+    assert plain == richtext.panel_lines("T", body=doc, width=width, ansi=False)
+    assert {menu._cell_width(row) for row in plain} == {width + 2}
+    content = "".join(row[4:-2] for row in plain[1:-1])
+    assert "".join(ch for ch in content if ch in "abcxyz") == "abcxyz"
+    if width >= 6:
+        assert "宽" in content
+    assert any("\x1b[1m" in row for row in styled)
+    assert any("\x1b[3m" in row for row in styled)
+
+
+def test_document_deep_list_prefix_does_not_overflow_or_hide_text():
+    doc = richtext.Document(
+        (richtext.ListItem("123.", 11, (richtext.Span("visible 宽"),)),)
+    )
+    rows = richtext.render_document(doc, width=20, ansi=False)
+    assert all(menu._cell_width(row) <= 20 for row in rows)
+    assert "visible宽" in "".join(rows).replace(" ", "").replace("123.", "")
+
+
+@pytest.mark.parametrize("preformatted", [False, True])
+def test_panel_expands_tab_whitespace_before_wrapping(preformatted):
+    doc = richtext.Document(
+        (richtext.Paragraph((richtext.Span("a\tb"),), preformatted=preformatted),)
+    )
+    rows = richtext.panel_lines("T", body=doc, width=12, ansi=False)
+    assert not any("\t" in row for row in rows)
+    assert {menu._cell_width(row) for row in rows} == {14}
+    assert ("a   b" if preformatted else "a b") in rows[1]
 
 
 def test_panel_overflow_title_and_narrow_width():

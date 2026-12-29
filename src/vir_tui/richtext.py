@@ -23,6 +23,7 @@ from .core import _cell_width, _sanitize_controls, _use_color
 from .menu import (
     CP_ITEM,
     _center_cells,
+    _fit_cells,
     _glyph,
     _hfill,
     _single_line,
@@ -488,6 +489,9 @@ def _wrap_runs(
 
     prev_char = ""
     for text, style in runs:
+        # Literal tabs are terminal cursor moves, not one-cell glyphs.
+        # Match the HTML adapter's four-column preformatted tab stops.
+        text = text.expandtabs(4) if preformatted else text.replace("\t", " ")
         for seg_i, segment in enumerate(text.split("\n")):
             if seg_i:
                 _break()
@@ -544,6 +548,12 @@ def _runs_width(runs: Sequence[tuple[str, Style]]) -> int:
     return sum(_cell_width(text) for text, _style in runs)
 
 
+def _prefix_budget(spans: Sequence[Span], width: int) -> int:
+    """Leave room for the widest glyph that can fit, before adding a prefix."""
+    wide = width >= 2 and any(_cell_width(ch) > 1 for span in spans for ch in span.text)
+    return max(0, width - (2 if wide else 1))
+
+
 def _block_lines(block: Block, width: int) -> list[list[tuple[str, Style]]]:
     """One block to wrapped run-lines at ``width`` cells."""
     if isinstance(block, Heading):
@@ -551,18 +561,27 @@ def _block_lines(block: Block, width: int) -> list[list[tuple[str, Style]]]:
             [(s.text, s.style.merged(bold=True)) for s in block.spans], width
         )
     if isinstance(block, ListItem):
-        indent = "  " * block.depth
-        marker_w = _cell_width(block.marker)
-        text_w = max(width - _cell_width(indent) - marker_w - 1, 1)
-        inner = _wrap_runs([(s.text, s.style) for s in block.spans], text_w)
-        out: list[list[tuple[str, Style]]] = []
-        for i, ln in enumerate(inner):
-            prefix = indent + (block.marker if i == 0 else " " * marker_w) + " "
-            out.append([(prefix, Style())] + ln)
-        return out
+        budget = _prefix_budget(block.spans, width)
+        # Reduce indentation before clipping the marker. A too-wide prefix
+        # must never consume the whole row and hide the item's actual text.
+        marker = _fit_cells(block.marker + " ", budget)
+        indent = "  " * min(block.depth, max(0, (budget - _cell_width(marker)) // 2))
+        prefix = indent + marker
+        prefix_w = _cell_width(prefix)
+        inner = _wrap_runs(
+            [(s.text, s.style) for s in block.spans], max(width - prefix_w, 1)
+        )
+        return [
+            [(prefix if i == 0 else " " * prefix_w, Style())] + ln
+            for i, ln in enumerate(inner)
+        ]
     if isinstance(block, Quote):
-        inner = _wrap_runs([(s.text, s.style) for s in block.spans], max(width - 2, 1))
-        return [[("> ", Style())] + ln for ln in inner]
+        prefix = _fit_cells("> ", _prefix_budget(block.spans, width))
+        inner = _wrap_runs(
+            [(s.text, s.style) for s in block.spans],
+            max(width - _cell_width(prefix), 1),
+        )
+        return [[(prefix, Style())] + ln for ln in inner]
     return _wrap_runs(
         [(s.text, s.style) for s in block.spans],
         width,
@@ -649,8 +668,19 @@ def draw_document(
 def _frame_row(runs: Sequence[tuple[str, Style]], iw: int, *, ansi: bool) -> str:
     """One inner row: padded to ``iw`` visible cells before styling, then
     framed. Escape codes never distort the geometry."""
-    padded = list(runs)
-    pad = iw - _runs_width(padded)
+    padded = []
+    pad = iw
+    for text, style in runs:
+        # Clip a list prefix or wide glyph that cannot fit even on its own.
+        cells = _cell_width(text)
+        if cells > pad:
+            clipped = _fit_cells(text, pad)
+            if clipped:
+                padded.append((clipped, style))
+                pad -= _cell_width(clipped)
+            break
+        padded.append((text, style))
+        pad -= cells
     if pad > 0:
         padded.append((" " * pad, Style()))
     rendered = _emit_ansi(padded) if ansi else "".join(t for t, _s in padded)
@@ -669,11 +699,13 @@ def panel_lines(
     """A framed panel/card: caller-supplied title, optional subtitle, an
     optional rich-text body Document, and optional ``(key, value)``
     metadata rows. ``width`` is the outer frame in display cells; body
-    text wraps inside it. Styling follows the standard color gate unless
+    text, subtitle and metadata wrap inside it. The minimum width is five
+    cells. Styling follows the standard color gate unless
     ``ansi`` forces it; frame glyphs follow ``configure_theme``. Domain
     fields stay out of this library: the host owns every string."""
     if ansi is None:
         ansi = _use_color()
+    width = max(5, width)
     title = _single_line(title)
     hw = width - 2
     iw = width - 4
@@ -706,22 +738,27 @@ def panel_lines(
         )
     if subtitle:
         sub = _single_line(subtitle)
-        rows.append(_frame_row([(sub, Style(dim=True))], iw, ansi=ansi))
+        rows.extend(_field_rows([(sub, Style(dim=True))], iw, ansi=ansi))
     if body is not None and subtitle:
         rows.append(_frame_row([], iw, ansi=ansi))
     if body is not None:
-        for line in render_document(body, iw, ansi=ansi):
-            rows.append(_frame_row([(line, Style())], iw, ansi=ansi))
+        for runs in _document_rows(body, iw):
+            rows.append(_frame_row(runs, iw, ansi=ansi))
     if metadata and (body is not None or subtitle):
         rows.append(_frame_row([], iw, ansi=ansi))
     for key, value in metadata:
         k = _single_line(key)
         v = _single_line(value)
-        rows.append(
-            _frame_row([(k, Style(dim=True)), (f": {v}", Style())], iw, ansi=ansi)
+        rows.extend(
+            _field_rows([(k, Style(dim=True)), (f": {v}", Style())], iw, ansi=ansi)
         )
     rows.append("  " + _glyph("bl") + _hfill(_glyph("hline"), hw) + _glyph("br"))
     return rows
+
+
+def _field_rows(runs: list[tuple[str, Style]], iw: int, *, ansi: bool) -> list[str]:
+    lines = [runs] if _runs_width(runs) <= iw else _wrap_runs(runs, iw)
+    return [_frame_row(line, iw, ansi=ansi) for line in lines]
 
 
 def print_panel(
