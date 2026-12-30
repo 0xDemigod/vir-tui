@@ -69,6 +69,13 @@ Optional, opt-in, and conservative: one backend (the Kitty graphics protocol), h
 - **`place_image(payload, columns=..., rows=...)`**: places the host's trusted bytes (e.g. a cover JPEG the host already converted) sized to cells at the cursor through the Kitty APC with id and 4096-char base64 continuation chunking; returns the image id for `delete_image`, or `None` when unavailable (nothing written). Payloads bound at 8 MiB and dimensions must be positive: violations raise `ValueError` (a host bug, not a degrade state).
 - **`delete_image(image_id)` / `delete_all_images()`**: the placement pairing rule; no-ops when unavailable.
 
+Graphics host arguments are validated before capability checks, even if images
+are disabled: dimensions and offsets must be positive integers (not booleans),
+format is an integer code (100 or 32), supplied pixel dimensions are a pair of
+positive integers, and explicit image IDs are in `1..0xFFFFFF`. Raw RGBA
+requires `pixel_size`; PNG does not use those fields. A missing, closed, or
+invalid stdout file descriptor is an unavailable terminal, not a host error.
+
 ## Decision queue
 
 Give each row a unique `ReviewItem.id`. Duplicate IDs raise `ValueError` before
