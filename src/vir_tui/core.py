@@ -192,6 +192,8 @@ def _use_color() -> bool:
 
 
 def color(text: str, code: str) -> str:
+    """``text`` wrapped in the ANSI escape ``code`` and a reset, or plain
+    text when color is off (NO_COLOR, no TTY, or a live curses session)."""
     # The payload is untrusted data: embedded ESC/C1/control characters
     # render as caret pictures instead of executing on the terminal (#58),
     # with or without the color gate.
@@ -200,6 +202,8 @@ def color(text: str, code: str) -> str:
 
 
 def info(msg: str) -> str:
+    """An informational line in the active theme's style (returned, not
+    printed; the same holds for success, warn, error, and dry_run)."""
     if _active_theme() == "hacker":
         return color(f"[>>] {msg}", GREEN_BRIGHT)
     prefix = "ℹ" if _supports_unicode() else "[i]"
@@ -207,6 +211,7 @@ def info(msg: str) -> str:
 
 
 def success(msg: str) -> str:
+    """A success line in the active theme's style."""
     if _active_theme() == "hacker":
         return color(f"[OK] {msg}", BOLD + GREEN_BRIGHT)
     prefix = "✓" if _supports_unicode() else "[OK]"
@@ -214,6 +219,7 @@ def success(msg: str) -> str:
 
 
 def warn(msg: str) -> str:
+    """A warning line in the active theme's style."""
     if _active_theme() == "hacker":
         return color(f"[!!] {msg}", BOLD + YELLOW_BRIGHT)
     prefix = "⚠" if _supports_unicode() else "[!]"
@@ -221,6 +227,7 @@ def warn(msg: str) -> str:
 
 
 def error(msg: str) -> str:
+    """An error line in the active theme's style."""
     if _active_theme() == "hacker":
         return color(f"[ERR] {msg}", BOLD + RED_BRIGHT)
     prefix = "✗" if _supports_unicode() else "[ERR]"
@@ -228,6 +235,7 @@ def error(msg: str) -> str:
 
 
 def dry_run(msg: str) -> str:
+    """A line tagged as a simulated action; only the tag is colored."""
     msg = _sanitize_controls(msg)
     if _active_theme() == "hacker":
         return f"{color('[SIM]', YELLOW_BRIGHT)} {msg}"
@@ -235,6 +243,7 @@ def dry_run(msg: str) -> str:
 
 
 def print_header(title: str) -> None:
+    """Print a report banner around ``title``."""
     # The title is untrusted data: neutralize before the width math so the
     # rails stay aligned and no control reaches the terminal (#58).
     title = _sanitize_controls(title)
@@ -266,6 +275,7 @@ def print_header(title: str) -> None:
 
 
 def print_summary(stats: dict[str, object]) -> None:
+    """Print a key/value summary block, highlighting positive integers."""
     if _active_theme() == "hacker":
         tqdm.write(color("\n[ READOUT ]", GREEN_DIM))
         for k, v in stats.items():

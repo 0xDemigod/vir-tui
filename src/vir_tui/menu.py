@@ -283,6 +283,8 @@ def ask(label: str, default: str | None) -> str:
 
 
 def ask_yn(label: str, default: str = "N") -> bool:
+    """Yes/no prompt: any answer starting with y is a yes. Raises
+    CancelledError on cancel, like ask()."""
     return ask(label, default).lower().startswith("y")
 
 
@@ -299,6 +301,8 @@ def out_note(path: str | None) -> str:
 
 
 def prompt_int(label: str, default: int) -> int:
+    """Integer prompt that re-asks until the input parses. Raises
+    CancelledError on cancel, like ask()."""
     prompt = label
     while True:
         s = ask(prompt, str(default)).strip()
@@ -1731,6 +1735,8 @@ def _tui_pause() -> None:
 
 
 def fallback_input(prompt: str, mapping: dict[str, Any]) -> Any:
+    """One text-menu prompt: the mapping's value for the typed key, None
+    on EOF (treated as quit), or INVALID when nothing matches."""
     # KeyboardInterrupt propagates on purpose: Ctrl-C at the menu must exit
     # 130 like the curses menu does, not read as a clean Quit.
     try:
@@ -1809,6 +1815,12 @@ def tui_select(
     letter_keys: dict[str, tuple[str, tuple[int, int] | str | None]] | None = None,
     default: tuple[int, int] | None = None,
 ) -> tuple[int, int] | str | None:
+    """Show a menu and return the chosen ``(section_index, item_index)``,
+    or None on quit. ``sections`` is a list of ``(header, items)`` and
+    ``default`` picks the starting row. Without curses it becomes a
+    numbered text menu, which can also return INVALID for an unmatched
+    choice; ``aliases`` and ``letter_keys`` (see build_fallback) apply
+    only there."""
     if _USE_CURSES:
         res = _tui_select(title, sections, hints=hints, default=default)
         if res != _FALLBACK:
@@ -1945,6 +1957,8 @@ def _page_text(content: str) -> None:
 
 
 def tui_page(title: str, content: str) -> None:
+    """Show long text in a scrollable, searchable pager; without curses,
+    print it and pause. Controls in ``content`` render as caret pictures."""
     if not _USE_CURSES:
         _page_text(content)
         return
@@ -2218,6 +2232,8 @@ def tui_page(title: str, content: str) -> None:
 
 @contextmanager
 def capture_output() -> Iterator[tuple[io.StringIO, io.StringIO]]:
+    """Redirect stdout and stderr into in-memory buffers, yielded as
+    ``(out, err)``, and restore both on exit."""
     old_out, old_err = sys.stdout, sys.stderr
     out, err = io.StringIO(), io.StringIO()
     sys.stdout, sys.stderr = out, err
@@ -2230,6 +2246,10 @@ def capture_output() -> Iterator[tuple[io.StringIO, io.StringIO]]:
 def run_with_capture(
     title: str, func: Callable[..., Any], *args: Any, footer: str = "", **kwargs: Any
 ) -> None:
+    """Run ``func(*args, **kwargs)`` with its output captured, then page
+    the result. A returned string is shown above the captured output, an
+    exception becomes a paged traceback, and ``footer`` is added only when
+    the run succeeded. With nothing to show, it pauses instead."""
     result = None
     note = ""
     with capture_output() as (out, err):

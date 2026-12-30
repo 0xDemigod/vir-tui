@@ -74,6 +74,8 @@ history); the living part is Open / parked below.
   stay inside their frame (#78, @iyuzhang), the review queue keeps input
   order and survives a curses failure (#83, @bbckfy), and graphics
   arguments are validated before terminal checks (#82, @crick137).
+- **2.14.5 (2026-12-30, docs only)**: every doc reconciled with the shipped
+  code (#88, #89) and every public function given a docstring.
 
 ## Open / parked
 

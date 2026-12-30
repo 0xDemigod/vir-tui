@@ -1,3 +1,25 @@
+# 2.14.5 (2026-12-30): Bring the documentation up to date
+
+Documentation only: no behavior changes since 2.14.4.
+
+- **Image functions (#88)**: API.md now covers all ten, including the six
+  added in 2.12.5 to 2.14.0, with their `format` and `pixel_size` options,
+  limits, errors and a working example. spec.md states the same contract.
+- **API.md corrections**: keyword-only arguments are marked for
+  `render_document`, `draw_document`, `panel_lines` and `review_queue`.
+  The prompt section says which helpers raise `CancelledError`, and the
+  `aliases` and `letter_keys` formats are described. `run_with_capture`
+  is documented as also paging a string the function returns.
+- **README and roadmap**: list images, `draw_document` and prompt cursor
+  editing, state that Windows is not supported, and record that feature
+  development is closed except for reopened items (#65).
+- **Docstrings**: every public function now has one, so `help()` is
+  useful throughout. `reserve_rows` and `place_image_beside` now say
+  where they really leave the cursor.
+- **Dashes (#89)**: removed from API.md and spec.md. Released patchnotes
+  stay as they were tagged.
+- **Tests**: the existing 241 pass; none were added.
+
 # 2.14.4 (2026-12-29): Validate graphics arguments before terminal checks
 
 - **Terminal fallback (#82)**: a closed stdout or a stream without a usable

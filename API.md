@@ -95,7 +95,7 @@ for i, line in enumerate(card):  # lines already padded to one width
 **Beside printed text.** The older cursor-based layout. It depends on the screen not scrolling between the mark and the placement, so use the placeholder functions in new code.
 
 - **`mark_cursor()`**: saves the cursor position for `place_image_beside`. Call it before printing the text.
-- **`reserve_rows(rows)`**: prints `rows` blank lines, then saves the cursor position. Use it in place of `mark_cursor`.
+- **`reserve_rows(rows)`**: prints `rows` blank lines, then saves the cursor position, which is the line after them. An alternative to `mark_cursor`.
 - **`place_image_beside(payload, *, columns, rows, col_offset, format=100, pixel_size=None)`**: returns to the saved position, moves right `col_offset` cells, and draws the image there. The cursor stays at the image's top-left cell, so move below the block before printing more.
 
 **Cleanup.**

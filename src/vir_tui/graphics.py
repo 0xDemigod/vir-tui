@@ -25,7 +25,7 @@ import sys
 from . import menu
 
 MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
-_CHUNK = 4096  # source bytes per APC chunk (the protocol's line limit)
+_CHUNK = 4096  # base64 characters per APC chunk (the protocol's line limit)
 _FORMATS = (100, 32)  # 100 carries PNG bytes; 32 carries raw RGBA bytes
 _MAX_IMAGE_ID = 0xFFFFFF
 
@@ -270,11 +270,10 @@ def mark_cursor() -> None:
 
 
 def reserve_rows(rows: int) -> None:
-    """Scroll ``rows`` blank lines into place and DECSC the cursor at
-    the block's start -- the reservation half of the beside layout: the
-    host then prints its text (which lands below the block without
-    scrolling, because the room was made first), and finishes with
-    ``place_image_beside``. A no-op when images are unavailable, so the
+    """Print ``rows`` blank lines, then save the cursor position (DECSC)
+    for ``place_image_beside``: an alternative to ``mark_cursor`` in the
+    beside layout. The saved position is the line after the blank rows.
+    A no-op when images are unavailable, so the
     reserve/beside pairing stays balanced on every terminal."""
     if not _is_positive_int(rows):
         raise ValueError("rows must be a positive integer")
@@ -282,7 +281,7 @@ def reserve_rows(rows: int) -> None:
         return
     try:
         sys.stdout.write("\n" * rows)
-        sys.stdout.write("\x1b7")  # DECSC: the block's start
+        sys.stdout.write("\x1b7")  # DECSC: after the blank rows
         sys.stdout.flush()
     except OSError, ValueError:
         pass
@@ -298,13 +297,14 @@ def place_image_beside(
     pixel_size: tuple[int, int] | None = None,
 ) -> int | None:
     """Restore to the ``mark_cursor()`` point, move right ``col_offset``
-    cells, and place the image there without moving the cursor (``C=1``)
-    -- the beside-the-card layout: the host prints its text in the left
-    columns, the image floats in the right margin at the same rows. The
-    cursor the host sees never leaves its own text. Same gates,
-    validation, and returns as ``place_image``. Pair it with
-    ``mark_cursor`` called before the text prints; a no-op when images
-    are unavailable."""
+    cells, and place the image there: the host prints its text in the left
+    columns and the image sits in the right margin at the same rows. The
+    placement does not advance the cursor (``C=1``), so it stays at the
+    image's top-left cell and the host must move below the block before
+    printing more. Same gates, validation, and returns as ``place_image``.
+    Pair it with ``mark_cursor`` called before the text prints. New code
+    should prefer ``transmit_image_placeholders``, which survives
+    scrolling."""
     pixel_fields = _validated(payload, columns, rows, format, pixel_size)
     if not _is_positive_int(col_offset):
         raise ValueError("col_offset must be a positive integer")
