@@ -55,7 +55,7 @@ def _explicit_env() -> str | None:
 def _stdout_is_tty() -> bool:
     try:
         return os.isatty(sys.stdout.fileno())
-    except AttributeError, OSError, ValueError:
+    except AttributeError, OSError, OverflowError, TypeError, ValueError:
         return False
 
 
@@ -133,7 +133,7 @@ def _validated(
         raise ValueError("columns must be a positive integer")
     if not _is_positive_int(rows):
         raise ValueError("rows must be a positive integer")
-    if format not in _FORMATS:
+    if not _is_positive_int(format) or format not in _FORMATS:
         raise ValueError(
             f"format must be one of {_FORMATS} (100 PNG, 32 raw RGBA); "
             "other encodings need a host-side conversion"

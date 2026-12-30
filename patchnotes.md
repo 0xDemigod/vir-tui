@@ -1,3 +1,18 @@
+# 2.14.4 (2026-12-29): Validate graphics arguments before terminal checks
+
+- **Terminal fallback (#82)**: a closed stdout or a stream without a usable
+  file descriptor disables optional image output quietly.
+- **Graphics validation**: reject booleans and invalid dimensions, pixel
+  sizes, offsets, format codes and explicit 24-bit image IDs before any
+  cursor mark, reservation or Kitty write, even when images are disabled.
+  Valid image placements, deletions and placeholder RGB/diacritics stay
+  unchanged. Payload byte-count validation for raw RGBA remains separate.
+- **Tests**: 241 passing tests, including disabled-mode validation and
+  invalid descriptors. Real closed-fd and PTY placement/deletion checks
+  passed locally; visual terminal rendering was not retested.
+
+Thanks to @crick137 for the graphics validation fixes and regression tests (#99).
+
 # 2.14.3 (2026-12-29): Preserve review queue order and fallback scope
 
 - **Review decisions (#83)**: sort only the display, preserve input order

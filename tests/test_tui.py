@@ -3693,6 +3693,44 @@ def test_images_without_a_stdout_descriptor(monkeypatch, stream):
     assert graphics.place_image(b"x", columns=1, rows=1) is None
 
 
+@pytest.mark.parametrize("descriptor", [None, 1 << 80])
+def test_graphics_invalid_stdout_descriptor_degrades(monkeypatch, descriptor):
+    from vir_tui import graphics
+
+    class InvalidStream:
+        def fileno(self):
+            return descriptor
+
+    monkeypatch.setenv("VIR_TUI_IMAGES", "1")
+    monkeypatch.setattr(sys, "stdout", InvalidStream())
+    assert graphics.images_enabled() is False
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("wire_format", [100.0, 32.0])
+def test_graphics_format_code_is_integral(monkeypatch, capsys, enabled, wire_format):
+    from vir_tui import graphics
+
+    monkeypatch.setattr(graphics, "images_enabled", lambda: enabled)
+    for place in (
+        graphics.place_image,
+        graphics.place_image_block,
+        graphics.place_image_beside,
+        graphics.transmit_image_placeholders,
+    ):
+        extra = {"col_offset": 1} if place is graphics.place_image_beside else {}
+        with pytest.raises(ValueError):
+            place(
+                b"xxxx",
+                columns=1,
+                rows=1,
+                format=wire_format,
+                pixel_size=(1, 1),
+                **extra,
+            )
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("bad", [True, False, 0, -1, 1.5])
 def test_graphics_validate_dimensions_before_writing(monkeypatch, capsys, enabled, bad):
