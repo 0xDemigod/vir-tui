@@ -27,6 +27,7 @@ from . import menu
 MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
 _CHUNK = 4096  # source bytes per APC chunk (the protocol's line limit)
 _FORMATS = (100, 32)  # 100 carries PNG bytes; 32 carries raw RGBA bytes
+_MAX_IMAGE_ID = 0xFFFFFF
 
 _next_id = 0
 
@@ -40,9 +41,9 @@ def _mint_image_id() -> int:
     id as a 3-byte SGR foreground color."""
     global _next_id
     if _next_id == 0:
-        _next_id = int.from_bytes(os.urandom(3), "big") % 0xFFFFFF + 1
+        _next_id = int.from_bytes(os.urandom(3), "big") % _MAX_IMAGE_ID + 1
     else:
-        _next_id = _next_id % 0xFFFFFF + 1
+        _next_id = _next_id % _MAX_IMAGE_ID + 1
     return _next_id
 
 
@@ -54,7 +55,7 @@ def _explicit_env() -> str | None:
 def _stdout_is_tty() -> bool:
     try:
         return os.isatty(sys.stdout.fileno())
-    except OSError, ValueError:
+    except AttributeError, OSError, ValueError:
         return False
 
 
@@ -76,16 +77,27 @@ def images_enabled() -> bool:
     return not menu.tui_active()
 
 
+def _is_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _validate_image_id(image_id: int) -> None:
+    if not _is_positive_int(image_id) or image_id > _MAX_IMAGE_ID:
+        raise ValueError("image_id must be a positive 24-bit integer")
+
+
 def _pixel_fields(format: int, pixel_size: tuple[int, int] | None) -> str:
     """The protocol's pixel-dimension control fields for the wire format,
     or "" when none are sent (PNG). Raises the host-bug errors.
     pixel_fields carries its own trailing comma when non-empty."""
+    if pixel_size is not None and (
+        not isinstance(pixel_size, tuple)
+        or len(pixel_size) != 2
+        or not all(_is_positive_int(v) for v in pixel_size)
+    ):
+        raise ValueError("pixel_size must be a pair of positive integers")
     if format == 32:
-        if (
-            not isinstance(pixel_size, tuple)
-            or len(pixel_size) != 2
-            or not all(isinstance(v, int) and v >= 1 for v in pixel_size)
-        ):
+        if pixel_size is None:
             raise ValueError(
                 "format=32 carries raw RGBA bytes and needs "
                 "pixel_size=(width, height) in pixels"
@@ -117,9 +129,9 @@ def _validated(
         raise ValueError(
             f"payload of {len(payload)} bytes exceeds the {MAX_PAYLOAD_BYTES}-byte bound"
         )
-    if not (isinstance(columns, int) and columns >= 1):
+    if not _is_positive_int(columns):
         raise ValueError("columns must be a positive integer")
-    if not (isinstance(rows, int) and rows >= 1):
+    if not _is_positive_int(rows):
         raise ValueError("rows must be a positive integer")
     if format not in _FORMATS:
         raise ValueError(
@@ -264,6 +276,8 @@ def reserve_rows(rows: int) -> None:
     scrolling, because the room was made first), and finishes with
     ``place_image_beside``. A no-op when images are unavailable, so the
     reserve/beside pairing stays balanced on every terminal."""
+    if not _is_positive_int(rows):
+        raise ValueError("rows must be a positive integer")
     if not images_enabled():
         return
     try:
@@ -292,10 +306,10 @@ def place_image_beside(
     ``mark_cursor`` called before the text prints; a no-op when images
     are unavailable."""
     pixel_fields = _validated(payload, columns, rows, format, pixel_size)
+    if not _is_positive_int(col_offset):
+        raise ValueError("col_offset must be a positive integer")
     if not images_enabled():
         return None
-    if col_offset < 1:
-        raise ValueError("col_offset must be a positive integer")
     try:
         sys.stdout.write("\x1b8")  # DECRC: back to the mark
         sys.stdout.write(f"\x1b[{col_offset}C")  # CUF into the margin
@@ -308,6 +322,7 @@ def place_image_beside(
 def delete_image(image_id: int) -> None:
     """Delete one placed image by id (the placement pairing rule: a host
     that placed must delete). A no-op when images are unavailable."""
+    _validate_image_id(image_id)
     if not images_enabled():
         return
     try:
@@ -692,15 +707,18 @@ def placeholder_lines(columns: int, rows: int, image_id: int) -> list[str]:
     the host appends it to its own layout line (after padding), so the
     image occupies cells inside the text flow. Empty list when images
     are unavailable."""
-    if not images_enabled():
-        return []
-    if not (isinstance(columns, int) and columns >= 1) or not (
-        isinstance(rows, int) and 1 <= rows <= len(_ROW_DIACRITICS)
+    if (
+        not _is_positive_int(columns)
+        or not _is_positive_int(rows)
+        or rows > len(_ROW_DIACRITICS)
     ):
         raise ValueError(
             f"columns must be >= 1 and rows must be 1..{len(_ROW_DIACRITICS)} "
             "(the diacritic table's reach); a host bug if raised"
         )
+    _validate_image_id(image_id)
+    if not images_enabled():
+        return []
     fg = f"\x1b[38;2;{image_id >> 16 & 255};{image_id >> 8 & 255};{image_id & 255}m"
     lines: list[str] = []
     for row in range(rows):

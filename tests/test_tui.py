@@ -3683,6 +3683,73 @@ def _graphics_enabled(monkeypatch):
     monkeypatch.setattr(menu, "tui_active", lambda: False)
 
 
+@pytest.mark.parametrize("stream", [None, object()])
+def test_images_without_a_stdout_descriptor(monkeypatch, stream):
+    from vir_tui import graphics
+
+    monkeypatch.setenv("VIR_TUI_IMAGES", "1")
+    monkeypatch.setattr(sys, "stdout", stream)
+    assert graphics.images_enabled() is False
+    assert graphics.place_image(b"x", columns=1, rows=1) is None
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("bad", [True, False, 0, -1, 1.5])
+def test_graphics_validate_dimensions_before_writing(monkeypatch, capsys, enabled, bad):
+    from vir_tui import graphics
+
+    monkeypatch.setattr(graphics, "images_enabled", lambda: enabled)
+    for place in (
+        graphics.place_image,
+        graphics.place_image_block,
+        graphics.place_image_beside,
+        graphics.transmit_image_placeholders,
+    ):
+        extra = {"col_offset": 1} if place is graphics.place_image_beside else {}
+        with pytest.raises(ValueError):
+            place(b"x", columns=bad, rows=1, **extra)
+        with pytest.raises(ValueError):
+            place(b"x", columns=1, rows=bad, **extra)
+        with pytest.raises(ValueError):
+            place(b"x", columns=1, rows=1, pixel_size=(1, bad), **extra)
+        for size in ((bad, 1), (1, bad)):
+            with pytest.raises(ValueError):
+                place(b"x", columns=1, rows=1, format=32, pixel_size=size, **extra)
+    with pytest.raises(ValueError):
+        graphics.reserve_rows(bad)
+    with pytest.raises(ValueError):
+        graphics.place_image_beside(b"x", columns=1, rows=1, col_offset=bad)
+    with pytest.raises(ValueError):
+        graphics.placeholder_lines(bad, 1, 1)
+    with pytest.raises(ValueError):
+        graphics.placeholder_lines(1, bad, 1)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("image_id", [True, False, 0, -1, 1.5, 0x1000000])
+def test_graphics_reject_invalid_image_ids(monkeypatch, capsys, enabled, image_id):
+    from vir_tui import graphics
+
+    monkeypatch.setattr(graphics, "images_enabled", lambda: enabled)
+    with pytest.raises(ValueError):
+        graphics.placeholder_lines(1, 1, image_id)
+    with pytest.raises(ValueError):
+        graphics.delete_image(image_id)
+    assert capsys.readouterr().out == ""
+
+
+def test_placeholder_rgb_and_later_rows(monkeypatch):
+    from vir_tui import graphics
+
+    _graphics_enabled(monkeypatch)
+    grid = graphics.placeholder_lines(2, 9, 0x123456)
+    assert grid[7] == "\x1b[38;2;18;52;86m\U0010eeee\u033f\U0010eeee\x1b[39m"
+    assert grid[8] == "\x1b[38;2;18;52;86m\U0010eeee\u0346\U0010eeee\x1b[39m"
+    white = graphics.placeholder_lines(1, 1, 0xFFFFFF)
+    assert white == ["\x1b[38;2;255;255;255m\U0010eeee\u0305\x1b[39m"]
+
+
 def test_place_image_chunks_and_pairs_with_delete(monkeypatch, capsys):
     from vir_tui import graphics
 
