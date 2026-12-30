@@ -1,9 +1,9 @@
 # Roadmap
 
-Status: complete and stable. Bug fixes and maintenance continue; feature
-development is closed. Shipped eras are collapsed to one-line records (full
-prose lives in patchnotes.md and git history); the living part is Open /
-parked below.
+Status: stable and maintained. Bug fixes continue; feature development is
+closed except for items explicitly reopened below. Shipped eras are
+collapsed to one-line records (full prose lives in patchnotes.md and git
+history); the living part is Open / parked below.
 
 ## Shipped
 
@@ -23,7 +23,7 @@ parked below.
   rendering geometry, pager search wrapping, input safety, contract-doc truth
   and hot-path work, and the hacker theme preset; consumer floor-bump issues
   filed and since closed (CalibreQuarry #106, lattice-music #25, bindery-cli
-  #72), with all three manifests now at `vir-tui>=2.6.0`.
+  #72), with all three manifests then at `vir-tui>=2.6.0`.
 - **2.6.1 (2026-12-20 issue sweep, batch 1)**: #19-#25 and #34: the q quit
   key, closed-stdout formatters, failed-boot flag truth, the nested session
   borrow, Unicode pager-search spans, box-constrained clicks, notice Ctrl-C,
@@ -61,21 +61,26 @@ parked below.
   visible-only bulk actions, detail and diff panes (unified, side-by-side
   on wide terminals), curses loop and text command-loop fallback, and the
   write-free result contract.
-- **2.11.0-2.14.1 (2026-12-27/28, the screen-and-graphics line)**: #58
-  caret-picture neutralization for untrusted controls, rich text drawn
-  into the session screen, boxed-prompt mid-string editing, and the
-  Kitty graphics surface: `place_image`/block/beside placements, the
+- **2.11.0-2.14.1 (2026-12-27/28, the screen-and-graphics line)**: rich
+  text drawn into the session screen (#60), boxed-prompt mid-string
+  editing (#31, explicitly un-parked), and the Kitty graphics surface
+  (#59): `place_image`/block/beside placements, the
   `a=T` display action and wire-format fixes, `reserve_rows`, and the
   U=1 Unicode-placeholder architecture (`transmit_image_placeholders` +
   `placeholder_lines`) with kitty's real 297-entry row-diacritic table
   (a 7-char stub corrupted rows 8+) and urandom-seeded image ids (a
   fresh process re-sending id 1 overwrote the previous run's image).
+- **2.14.2-2.14.4 (2026-12-29, outside contributions)**: rich-text panels
+  stay inside their frame (#78, @iyuzhang), the review queue keeps input
+  order and survives a curses failure (#83, @bbckfy), and graphics
+  arguments are validated before terminal checks (#82, @crick137).
 
 ## Open / parked
 
-- [ ] **Parked: #31** boxed-prompt cursor editing (Left/Right/Home/End/
-      Delete/insert). Feature development stays closed; revisit only by
-      explicit reopening, like the hacker theme was.
+Open bugs live in the GitHub issue tracker. Reopened feature work:
+
+- [ ] **#65** mouse control for every interactive widget (shared hit
+      testing, clickable controls in the pager, review queue, and prompts).
 
 ### Consumer Updates
 

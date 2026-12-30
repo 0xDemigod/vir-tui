@@ -14,14 +14,14 @@ The full exported surface of `vir_tui`, with the contract each name carries. Eve
 
 ## Menu
 
-- **`tui_select(title, sections, hints=..., aliases=None, letter_keys=None, default=None)`**: full-screen arrow-key menu. `sections` is a list of `(header, items)`; returns the chosen `(section_index, item_index)`, or `None` on quit/Esc. Menus taller than the terminal scroll in a viewport that follows the selection, with an `item i/N` counter in the hints (scrolling upward onto a section's first item keeps its header visible when the viewport can fit both, #39). `PageUp`, `PageDown`, `Home`, and `End` jump across tall menus without wrapping, and optional `default=(si, ii)` starts the cursor on that item (invalid or out-of-range defaults safely fall back to item 0, #50). Type-to-filter arms at 15+ entries: printable characters narrow the view (backspace edits, Esc clears then quits, Enter selects). `aliases` and `letter_keys` apply to the numbered text fallback only; inside curses, navigation is arrows, page/home/end, mouse, and the filter. The fallback advertises `q` as Quit, and an unclaimed `q` quits (an explicit host mapping for q keeps theirs, #19); menus with zero auto-numbered items omit the `1-N` range from the prompt (#41). Single-line titles, headers, and labels flatten embedded control whitespace (`\r`, `\n`, `\t`, `\x00`) so box frames stay intact (#47). On interpreters without curses the call degrades to the text menu and returns the same shapes. A curses death mid-menu is handled inline (the text fallback takes over), so `tui_select` itself never returns `FALLBACK`: **`INVALID`** (`"invalid"`: unmatched text choice, re-ask) is the active sentinel, while `FALLBACK` is deprecated (`DeprecationWarning` via `__getattr__`, removed in 3.0, #55).
+- **`tui_select(title, sections, hints=..., aliases=None, letter_keys=None, default=None)`**: full-screen arrow-key menu. `sections` is a list of `(header, items)`; returns the chosen `(section_index, item_index)`, or `None` on quit/Esc. Menus taller than the terminal scroll in a viewport that follows the selection, with an `item i/N` counter in the hints (scrolling upward onto a section's first item keeps its header visible when the viewport can fit both, #39). `PageUp`, `PageDown`, `Home`, and `End` jump across tall menus without wrapping, and optional `default=(si, ii)` starts the cursor on that item (invalid or out-of-range defaults safely fall back to item 0, #50). Type-to-filter arms at 15+ entries: printable characters narrow the view (backspace edits, Esc clears then quits, Enter selects). `aliases` and `letter_keys` apply to the numbered text fallback only; inside curses, navigation is arrows (plus `j`/`k` on menus too short for the filter), page/home/end, mouse, and the filter. The fallback advertises `q` as Quit, and an unclaimed `q` quits (an explicit host mapping for q keeps theirs, #19); menus with zero auto-numbered items omit the `1-N` range from the prompt (#41). Single-line titles, headers, and labels flatten embedded control whitespace (`\r`, `\n`, `\t`, `\x00`) so box frames stay intact (#47). On interpreters without curses the call degrades to the text menu and returns the same shapes. A curses death mid-menu is handled inline (the text fallback takes over), so `tui_select` itself never returns `FALLBACK`: **`INVALID`** (`"invalid"`: unmatched text choice, re-ask) is the active sentinel, while `FALLBACK` is deprecated (`DeprecationWarning` via `__getattr__`, removed in 3.0, #55).
 - **`box_menu(title, sections, width=44)`**: the plain double-line text menu the fallback renders, drawn through the shared cell helpers and the themed glyph table like the curses widgets: `configure_theme(glyphs=...)` restyles it, control whitespace in labels flattens cleanly and ESC/C1 controls drop so framed rows stay intact (#47, #58), non-UTF-8 stdout degrades automatically to ASCII box glyphs (#51), and CJK or long labels truncate and pad to the frame instead of breaking the right border.
-- **`build_fallback(sections, aliases=None, letter_keys=None)`**: the fallback's `(display, mapping, max_n)`. Letter keys become fixed choices (a digit letter key raises `ValueError`; they collide with the auto numbers), and everything else is auto-numbered.
+- **`build_fallback(sections, aliases=None, letter_keys=None)`**: the fallback's `(display, mapping, max_n)`. `aliases` maps a typed key to a `(section_index, item_index)` target, or to `None` for quit. `letter_keys` maps an item's label to `(key, target)`, where the target `"self"` means that item. Items without a letter key are auto-numbered. Keys are stripped and lowercased; a digit letter key, or two different actions claiming the same key, raises `ValueError`.
 - **`fallback_input(prompt, mapping)`**: one text-menu prompt; returns the mapping value, `None` on EOF (treated as quit), or `INVALID`. `KeyboardInterrupt` propagates so Ctrl-C exits 130 like the curses menu.
 
 ## Pager
 
-- **`tui_page(title, content)`**: scrollable, pannable pager for long text: arrows scroll, `←→` pan (8 columns), `/` search with `n`/`N` match jumping (wrap-around; navigation continues from the last matched line, so manual scrolling never makes a hit unreachable and the final viewport's matches wrap; an emptied prompt clears the search), matched spans highlighted with the active match line distinguished in bold (#46) (panned lines, including straddling CJK characters, keep highlight and indicator cells aligned, #5/#37), and a `line i/N · k/M matches` indicator in the hints (truncated cleanly on narrow panes, #36); `g`/`G` top/bottom, mouse wheel pages, `q`/Esc/Enter closes. Long titles truncate to the frame. Tab stops expand; `\r` and `\x00` frames are stripped, and every other control character (ESC, C1, C0, DEL) renders as a caret picture, so paged content cannot execute terminal instructions (#58); widths are measured after sanitizing, so panning and truncation stay correct. Without curses: prints and pauses under the same control policy.
+- **`tui_page(title, content)`**: scrollable, pannable pager for long text: arrows scroll, `←→` pan (8 columns), `h`/`j`/`k`/`l` do the same, `/` search with `n`/`N` match jumping (wrap-around; navigation continues from the last matched line, so manual scrolling never makes a hit unreachable and the final viewport's matches wrap; an emptied prompt clears the search), matched spans highlighted with the active match line distinguished in bold (#46) (panned lines, including straddling CJK characters, keep highlight and indicator cells aligned, #5/#37), and a `line i/N · k/M matches` indicator in the hints (truncated cleanly on narrow panes, #36); `g`/`G` top/bottom, mouse wheel pages, `q`/Esc/Enter closes. Long titles truncate to the frame. Tab stops expand; `\r` and `\x00` frames are stripped, and every other control character (ESC, C1, C0, DEL) renders as a caret picture, so paged content cannot execute terminal instructions (#58); widths are measured after sanitizing, so panning and truncation stay correct. Without curses: prints and pauses under the same control policy.
 
 ## Progress
 
@@ -31,10 +31,10 @@ The full exported surface of `vir_tui`, with the contract each name carries. Eve
 
 ## Prompts
 
-All raise **`CancelledError`** when the user cancels (Esc in the TUI, Ctrl-C/EOF at a text prompt), except `_prompt_str`-shaped internals. A multi-prompt handler aborts as one unit.
+The prompts (`ask` through `prompt_path`) raise **`CancelledError`** when the user cancels (Esc in the TUI, Ctrl-C/EOF at a text prompt), so a multi-prompt handler aborts as one unit. The helpers after them (`out_note`, `notify`, `flash`, `pause`) never raise it.
 
 - **`ask(label, default)`**: one string prompt; returns the entered value (default on bare Enter). The curses prompt starts pre-filled with the default, carries full cursor editing (#31: Left/Right/Home/End and Ctrl-A/B/E/F move, Backspace/Delete remove around the insertion point, typing inserts at it, and the viewport slides to keep the cursor visible under long CJK values), and explicitly clearing it (Ctrl-U, backspace) returns `""` rather than resurrecting the default.
-- **`ask_yn(label, default="N")`**: yes/no.
+- **`ask_yn(label, default="N")`**: yes/no; any answer starting with `y` is a yes.
 - **`confirm(label, default=False, *, danger=False)`**: yes/no gate for destructive actions; `danger` prefixes the label, forces the safe No default regardless of `default`, and approves only an explicit `y`/`yes`, so neither bare Enter nor a word that merely starts with y can authorize anything. Ordinary prompts keep the caller's default and the lenient starts-with-y reading.
 - **`prompt_int(label, default)`**: re-asks until numeric.
 - **`prompt_float(label, default, lo=None, hi=None)`**: re-asks with a reason on non-numeric (including NaN/Inf) or out-of-range input.
@@ -47,7 +47,7 @@ All raise **`CancelledError`** when the user cancels (Esc in the TUI, Ctrl-C/EOF
 
 ## Capture
 
-- **`run_with_capture(title, func, *args, footer="", **kwargs) -> None`**: run `func` synchronously with stdout/stderr captured in memory, then page the result (the wrapper itself returns nothing). Horizontal indentation on line 1 is preserved while whitespace-only output routes to `pause()` (#42). Exceptions become a paged `[Error]` traceback (never a raw crash with the screen stuck); `KeyboardInterrupt` becomes `[Cancelled]`; the footer is suppressed when the run died. Teardown endwins a screen stranded mid-run and does nothing else to the terminal: the implicit `stty sane` is gone (#33), and `reset_terminal()` stays the host recovery call.
+- **`run_with_capture(title, func, *args, footer="", **kwargs) -> None`**: run `func` synchronously with stdout/stderr captured in memory, then page the result (the wrapper itself returns nothing). If `func` returns a non-empty string, it is paged above the captured output. Horizontal indentation on line 1 is preserved while whitespace-only output routes to `pause()` (#42). Exceptions become a paged `[Error]` traceback (never a raw crash with the screen stuck); `KeyboardInterrupt` becomes `[Cancelled]`; the footer is suppressed when the run died. Teardown endwins a screen stranded mid-run and does nothing else to the terminal: the implicit `stty sane` is gone (#33), and `reset_terminal()` stays the host recovery call.
 - **`capture_output()`**: the raw stdout/stderr redirect context manager yielding `(out, err)` string buffers.
 
 ## Rich text panels
@@ -56,37 +56,71 @@ Opt-in additive surface for formatted cards (#56); everything builds on the untr
 
 - **`Style`, `Span`, `Paragraph`, `Heading`, `ListItem`, `Quote`, `Document`**: the typed model. `Style` carries semantic flags (`bold`, `italic`, `underline`, `strike`, `dim`, `code`; `code` renders as dim), `Span(text, style)` neutralizes controls at construction, blocks compose into a `Document`.
 - **`html_to_document(html)`**: untrusted HTML in, Document out, through a strict allowlist: `b`/`strong`, `i`/`em`, `u`, `s`/`strike`/`del`, and `code` map to styles; `p`, `h1`-`h6`, `ul`/`ol`/`li` (counting ordered markers, depth indents), `blockquote`, `pre`, and `br` map to blocks; unknown tags are transparent containers whose text still renders; `script`/`style` content drops; attributes never render (links degrade to their text, images to their `alt`); entities decode; malformed input degrades to whatever parsed cleanly.
-- **`render_document(document, width=78, ansi=None)`**: lines wrapped by display cells (CJK never splits, combining marks stay with their base, over-long words hard-break, preformatted blocks keep interior spaces, glued tag boundaries stay glued). Headings render bold, list items carry marker and depth indent, quotes carry `> `. When space is tight, indentation and prefixes shorten before text wraps. Tabs become spaces before measuring; preformatted tabs use four-column stops. `ansi=None` follows the standard color gate; `ansi=True` forces SGR with a hard reset after every styled run so nothing leaks across spans or wrapped boundaries.
-- **`draw_document(stdscr, document, y, x, width, pair=CP_ITEM)`**: draws the same wrap math into the session screen through the public `safe_addstr`, one `addstr` per styled run, x advancing by display cells. Attributes ride the caller's `CP_*` color pair (theme-aware like every widget) with the flag map bold → `A_BOLD`, underline → `A_UNDERLINE`, dim/code → `A_DIM`; italic and strike degrade (no portable curses attribute). Out-of-bounds writes are swallowed; returns the row count so hosts can stack or scroll past the document. Shares `_document_rows` with `render_document`, so both paths break lines identically at the same width.
-- **`panel_lines(title, subtitle=..., body=..., metadata=..., width=46, ansi=None)`**: the framed card: caller-supplied title (inline on the top rail when it fits, centered row otherwise), optional subtitle, optional body Document, and optional `(key, value)` metadata rows; frame glyphs follow `configure_theme`; body, subtitles and metadata wrap inside the frame (minimum width 5), and rows pad by visible cells before styling so styling never distorts geometry. Narrow list and quote prefixes yield space to their text; an individual glyph wider than the available body cells is clipped.
+- **`render_document(document, width=78, *, ansi=None)`**: lines wrapped by display cells (CJK never splits, combining marks stay with their base, over-long words hard-break, preformatted blocks keep interior spaces, glued tag boundaries stay glued). Headings render bold, list items carry marker and depth indent, quotes carry `> `. When space is tight, indentation and prefixes shorten before text wraps. Tabs become spaces before measuring; preformatted tabs use four-column stops. `ansi=None` follows the standard color gate; `ansi=True` forces SGR with a hard reset after every styled run so nothing leaks across spans or wrapped boundaries.
+- **`draw_document(stdscr, document, y, x, width, *, pair=CP_ITEM)`**: draws the same wrap math into the session screen through the public `safe_addstr`, one `addstr` per styled run, x advancing by display cells. Attributes ride the caller's `CP_*` color pair (theme-aware like every widget) with the flag map bold → `A_BOLD`, underline → `A_UNDERLINE`, dim/code → `A_DIM`; italic and strike degrade (no portable curses attribute). Out-of-bounds writes are swallowed; returns the row count so hosts can stack or scroll past the document. Shares `_document_rows` with `render_document`, so both paths break lines identically at the same width.
+- **`panel_lines(title, *, subtitle=None, body=None, metadata=(), width=46, ansi=None)`**: the framed card: caller-supplied title (inline on the top rail when it fits, centered row otherwise), optional subtitle, optional body Document, and optional `(key, value)` metadata rows; frame glyphs follow `configure_theme`; body, subtitles and metadata wrap inside the frame (minimum width 5), and rows pad by visible cells before styling so styling never distorts geometry. Narrow list and quote prefixes yield space to their text; an individual glyph wider than the available body cells is clipped.
 - **`print_panel(...)`**: prints `panel_lines` to stdout, like `box_menu` does for menus.
 
 ## Image placement (`vir_tui.graphics`, #59)
 
-Optional, opt-in, and conservative: one backend (the Kitty graphics protocol), host-provided trusted payloads, and every unavailable state a quiet fallback.
+Optional, opt-in, and conservative: one backend (the Kitty graphics protocol), host-provided trusted payloads, and every unavailable state a quiet fallback. vir-tui never fetches, reads files, decodes, or converts: the host supplies ready bytes.
 
-- **`images_enabled()`**: whether placement may write — the explicit `VIR_TUI_IMAGES=1` enable (`0` overrides even that), interactive stdout, and no live curses session (graphics bytes would corrupt its screen). Unset, pipes, redirects, and CI are all off by default; SSH/tmux capability is never guessed.
-- **`place_image(payload, columns=..., rows=...)`**: places the host's trusted bytes (e.g. a cover JPEG the host already converted) sized to cells at the cursor through the Kitty APC with id and 4096-char base64 continuation chunking; returns the image id for `delete_image`, or `None` when unavailable (nothing written). Payloads bound at 8 MiB and dimensions must be positive: violations raise `ValueError` (a host bug, not a degrade state).
-- **`delete_image(image_id)` / `delete_all_images()`**: the placement pairing rule; no-ops when unavailable.
+- **`images_enabled()`**: whether placement may write. It needs an explicit `VIR_TUI_IMAGES=1` (`true`, `yes`, and `on` also work; anything else is off), an interactive stdout, and no live curses session (graphics bytes would corrupt its screen). Unset, pipes, redirects, and CI are all off by default; SSH/tmux capability is never guessed.
 
-Graphics host arguments are validated before capability checks, even if images
-are disabled: dimensions and offsets must be positive integers (not booleans),
-format is an integer code (100 or 32), supplied pixel dimensions are a pair of
-positive integers, and explicit image IDs are in `1..0xFFFFFF`. Raw RGBA
-requires `pixel_size`; PNG does not use those fields. A missing, closed, or
-invalid stdout file descriptor is an unavailable terminal, not a host error.
+The four functions that send an image share these keyword-only parameters:
+
+- `columns`, `rows`: the display size in terminal cells.
+- `format=100`: PNG bytes (the default; the terminal reads the image's own dimensions). `format=32` is raw RGBA bytes and requires `pixel_size`. Convert anything else, such as a JPEG cover, before calling.
+- `pixel_size=None`: `(width, height)` in pixels, used only with `format=32`.
+
+Each returns the Kitty image id, or `None` when images are unavailable or the write fails.
+
+**In the text flow.** Prefer this for an image next to text: it occupies ordinary cells, so it scrolls with the content and cannot cover it.
+
+- **`transmit_image_placeholders(payload, *, columns, rows, format=100, pixel_size=None)`**: sends the image without showing it and returns the id for `placeholder_lines`. `rows` is limited to 297, the number of rows the protocol's marker table can address.
+- **`placeholder_lines(columns, rows, image_id)`**: the grid that displays it: `rows` strings, each `columns` cells wide, to append to the host's own padded lines. Use the same `columns` and `rows` as the transmit call. Returns `[]` when images are unavailable.
+
+```python
+image_id = vir_tui.transmit_image_placeholders(png, columns=20, rows=len(card))
+grid = vir_tui.placeholder_lines(20, len(card), image_id) if image_id else []
+for i, line in enumerate(card):  # lines already padded to one width
+    print(line + ("  " + grid[i] if grid else ""))
+```
+
+**At the cursor.**
+
+- **`place_image(payload, *, columns, rows, format=100, pixel_size=None)`**: draws the image at the cursor. Output that scrolls the screen afterwards moves the image with it.
+- **`place_image_block(payload, *, columns, rows, format=100, pixel_size=None)`**: reserves `rows` blank lines, draws the image in them, and leaves the cursor below, ready for more output.
+
+**Beside printed text.** The older cursor-based layout. It depends on the screen not scrolling between the mark and the placement, so use the placeholder functions in new code.
+
+- **`mark_cursor()`**: saves the cursor position for `place_image_beside`. Call it before printing the text.
+- **`reserve_rows(rows)`**: prints `rows` blank lines, then saves the cursor position. Use it in place of `mark_cursor`.
+- **`place_image_beside(payload, *, columns, rows, col_offset, format=100, pixel_size=None)`**: returns to the saved position, moves right `col_offset` cells, and draws the image there. The cursor stays at the image's top-left cell, so move below the block before printing more.
+
+**Cleanup.**
+
+- **`delete_image(image_id)` / `delete_all_images()`**: remove one image, or every image the terminal holds. No-ops when unavailable.
+
+Arguments are validated before capability checks, even if images are disabled,
+because a bad argument is a host bug. A payload that is not bytes raises
+`TypeError`. These raise `ValueError`: an empty payload or one over 8 MiB;
+dimensions or offsets that are not positive integers (booleans are rejected);
+a format other than 100 or 32; a `pixel_size` that is not a pair of positive
+integers; and an image ID outside `1..0xFFFFFF`. A missing, closed, or invalid
+stdout file descriptor is an unavailable terminal, not a host error.
 
 ## Decision queue
+
+Opt-in generic review surface (#57); domain-neutral and write-free: the host owns every mutation and reads committed decisions out of the results. All row text passes the untrusted-text policy (#58).
 
 Give each row a unique `ReviewItem.id`. Duplicate IDs raise `ValueError` before
 the first prompt. Sorting affects the display only. If curses fails during
 review, the text prompt keeps the decisions already made, the active filter,
 selected row, and diff layout.
 
-Opt-in generic review surface (#57); domain-neutral and write-free: the host owns every mutation and reads committed decisions out of the results. All row text passes the untrusted-text policy (#58).
-
 - **`Decision`, `ReviewItem`, `ReviewResult`, `DiffView`**: the model. `Decision` is `pending`/`accept`/`reject`/`defer`; `ReviewItem(id, label, detail=..., diff=..., data=...)` carries a stable caller `id`, the one-line label, an optional detail pane (`Document` or plain string), an optional `DiffView(old, new, filename=...)`, and opaque host `data`; `ReviewResult(id, decision)` is one committed row.
-- **`review_queue(title, items, sort_key=None, default_id=None)`**: the interactive loop; returns one `ReviewResult` per input item in input order, or `None` on cancel. Keys: arrows/PageUp/PageDown/Home/End navigate, `a`/`r`/`d` decide the selected row, `p` clears it, capital `A`/`R`/`D` bulk-decide **only the rows the filter currently shows** (hidden filtered entries are never touched), `/` edits the substring filter on labels, `v` toggles the detail pane, `Tab` toggles the diff pane (unified by default, `s` flips to side-by-side columns on terminals wide enough for two 20-cell columns), `c` commits, `q`/Esc cancels. `sort_key` orders rows at construction; `default_id` starts the cursor on that row. The curses loop draws into the session's persistent screen when one is open (a one-shot wrapper only when no session owns one) and leaves the session active as it found it. Without curses the same semantics run as a command loop over stdin (`a 2`, `f text`, `A`, `diff 2`, `s`, `c`, `q`); EOF cancels and Ctrl-C propagates like the other text prompts.
+- **`review_queue(title, items, *, sort_key=None, default_id=None)`**: the interactive loop; returns one `ReviewResult` per input item in input order, or `None` on cancel. Keys: arrows (or `j`/`k`)/PageUp/PageDown/Home/End navigate, `a`/`r`/`d` decide the selected row, `p` clears it, capital `A`/`R`/`D` bulk-decide **only the rows the filter currently shows** (hidden filtered entries are never touched), `/` edits the substring filter on labels, `v` toggles the detail pane, `Tab` toggles the diff pane (unified by default, `s` flips to side-by-side columns on terminals wide enough for two 20-cell columns), `c` commits, `q`/Esc cancels. `sort_key` orders rows at construction; `default_id` starts the cursor on that row. The curses loop draws into the session's persistent screen when one is open (a one-shot wrapper only when no session owns one) and leaves the session active as it found it. Without curses the same semantics run as a command loop over stdin (`a 2`, `f text`, `A`, `diff 2`, `s`, `c`, `q`); EOF cancels and Ctrl-C propagates like the other text prompts.
 
 ## Theming and host-drawn widgets
 
@@ -97,6 +131,6 @@ Opt-in generic review surface (#57); domain-neutral and write-free: the host own
 
 ## Formatters (`vir_tui.core`, re-exported)
 
-- **`color(text, code)`**, **`info(msg)`**, **`success(msg)`**, **`warn(msg)`**, **`error(msg)`**, **`dry_run(msg)`**: ANSI styling gated on `NO_COLOR` (per no-color.org: any non-empty value disables, an empty one keeps color), TTY detection, and `not tui_active()` (styling drops to plain text while a curses surface owns the terminal). On non-UTF-8 stdout encodings, default Unicode prefixes degrade automatically to ASCII (`[i]`, `[OK]`, `[!]`, `[ERR]`, #51). Payloads are untrusted data: embedded ESC, C1, DEL, and C0 controls (other than `\n`/`\t`) render as caret pictures instead of executing on the terminal, on both the color and plain branches (#58); `print_header`/`print_summary` sanitize their titles, keys, and values the same way.
+- **`color(text, code)`** (`code` is an ANSI escape such as `vir_tui.core.GREEN`), **`info(msg)`**, **`success(msg)`**, **`warn(msg)`**, **`error(msg)`**, **`dry_run(msg)`**: ANSI styling gated on `NO_COLOR` (per no-color.org: any non-empty value disables, an empty one keeps color), TTY detection, and `not tui_active()` (styling drops to plain text while a curses surface owns the terminal). On non-UTF-8 stdout encodings, default Unicode prefixes degrade automatically to ASCII (`[i]`, `[OK]`, `[!]`, `[ERR]`, #51). Payloads are untrusted data: embedded ESC, C1, DEL, and C0 controls (other than `\n`/`\t`) render as caret pictures instead of executing on the terminal, on both the color and plain branches (#58); `print_header`/`print_summary` sanitize their titles, keys, and values the same way.
 - **`print_header(title)`**, **`print_summary(stats)`**: report framing (hacker headers align rails by display cells for CJK and long titles and degrade to ASCII rails on non-UTF-8 stdout; summary counters highlight positive integers only, never booleans, #44/#51).
 - **`tqdm`**: the real tqdm when the environment has it, a minimal stdlib stub otherwise (iteration counting, `update`/`close`/`set_description`, `write`, and the context-manager protocol: `with` closes, matching `ProgressBox`, so `progress()` returns a workable bar either way).
