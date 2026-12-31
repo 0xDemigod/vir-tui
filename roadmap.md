@@ -76,6 +76,9 @@ history); the living part is Open / parked below.
   arguments are validated before terminal checks (#82, @crick137).
 - **2.14.5 (2026-12-30, docs only)**: every doc reconciled with the shipped
   code (#88, #89) and every public function given a docstring.
+- **2.15.0 (2026-12-31)**: `configure_images(auto=True)`, reopened for
+  CalibreQuarry #554: a host can show images in Ghostty and Kitty without
+  `VIR_TUI_IMAGES`.
 
 ## Open / parked
 

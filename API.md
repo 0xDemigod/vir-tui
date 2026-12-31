@@ -65,7 +65,8 @@ Opt-in additive surface for formatted cards (#56); everything builds on the untr
 
 Optional, opt-in, and conservative: one backend (the Kitty graphics protocol), host-provided trusted payloads, and every unavailable state a quiet fallback. vir-tui never fetches, reads files, decodes, or converts: the host supplies ready bytes.
 
-- **`images_enabled()`**: whether placement may write. It needs an explicit `VIR_TUI_IMAGES=1` (`true`, `yes`, and `on` also work; anything else is off), an interactive stdout, and no live curses session (graphics bytes would corrupt its screen). Unset, pipes, redirects, and CI are all off by default; SSH/tmux capability is never guessed.
+- **`images_enabled()`**: whether placement may write. It needs an explicit `VIR_TUI_IMAGES=1` (`true`, `yes`, and `on` also work; anything else is off), an interactive stdout, and no live curses session (graphics bytes would corrupt its screen). An unset variable is off unless the host called `configure_images(auto=True)`. Pipes, redirects, and CI are off by default; SSH/tmux capability is never guessed.
+- **`configure_images(*, auto)`**: what an unset `VIR_TUI_IMAGES` means in this process; call it once at startup. `False` is the default: images stay off. With `True` they are on when `TERM` is exactly `xterm-ghostty` or `xterm-kitty` and none of `TMUX`, `STY`, `ZELLIJ`, `SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY` or `CI` is set. The terminal is never queried, so a Kitty older than 0.28 can show stray characters for `placeholder_lines`; `VIR_TUI_IMAGES=0` turns images off there. A set variable always wins, and the interactive and curses rules still apply. Raises `TypeError` for anything but a bool.
 
 The four functions that send an image share these keyword-only parameters:
 

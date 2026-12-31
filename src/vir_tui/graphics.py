@@ -5,12 +5,13 @@ Kitty-compatible terminals make no promise this module tests).
 The trust boundary is the host's: vir-tui places and deletes image
 payloads it is HANDED, and never fetches, reads files, or decodes
 (ordinary Calibre JPEG conversion is a host adapter concern; stdlib-only
-stands). Placement is opt-in twice over: the environment must explicitly
-enable it (``VIR_TUI_IMAGES=1``), and stdout must be an interactive
-terminal that no curses session currently owns (graphics bytes would
+stands). Placement needs a yes and a place to draw. The yes is
+``VIR_TUI_IMAGES=1``, or a host that called ``configure_images(auto=True)``
+in a terminal known by name to draw images. The place is an interactive
+stdout that no curses session currently owns (graphics bytes would
 corrupt a curses-owned screen). SSH/tmux/multiplexer capability is never
-guessed: without the explicit enable, everything degrades to the text
-path, and ``VIR_TUI_IMAGES=0`` overrides even the explicit enable.
+guessed: there only ``VIR_TUI_IMAGES=1`` counts, everything else degrades
+to the text path, and ``VIR_TUI_IMAGES=0`` overrides every yes.
 Placement pairs with deletion (by id or all), payloads are bounded, and
 every unavailable state is a quiet ``None``/no-op fallback, never a hang:
 nothing here queries the terminal and waits for an answer.
@@ -29,7 +30,15 @@ _CHUNK = 4096  # base64 characters per APC chunk (the protocol's line limit)
 _FORMATS = (100, 32)  # 100 carries PNG bytes; 32 carries raw RGBA bytes
 _MAX_IMAGE_ID = 0xFFFFFF
 
+# The terminals that draw both plain placements and the placeholder grid,
+# by the TERM they set themselves.
+_KNOWN_TERMS = frozenset({"xterm-ghostty", "xterm-kitty"})
+# Something between this process and that terminal, which may drop or garble
+# graphics while TERM still names it.
+_BETWEEN = ("TMUX", "STY", "ZELLIJ", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "CI")
+
 _next_id = 0
+_auto = False
 
 
 def _mint_image_id() -> int:
@@ -59,18 +68,36 @@ def _stdout_is_tty() -> bool:
         return False
 
 
+def configure_images(*, auto: bool) -> None:
+    """Choose what an unset ``VIR_TUI_IMAGES`` means for this process.
+    ``False``, the default, is off. ``True`` turns images on where the
+    terminal is Ghostty or Kitty by its own ``TERM`` and nothing known
+    stands between (tmux, screen, Zellij, SSH, CI). The terminal is never
+    asked. A set variable always wins, and the other gates still apply."""
+    if not isinstance(auto, bool):
+        raise TypeError(f"auto must be a bool, not {type(auto).__name__}")
+    global _auto
+    _auto = auto
+
+
+def _known_terminal() -> bool:
+    return os.environ.get("TERM") in _KNOWN_TERMS and not any(
+        os.environ.get(name) for name in _BETWEEN
+    )
+
+
 def images_enabled() -> bool:
     """Whether image placement may write to stdout: the explicit
-    ``VIR_TUI_IMAGES=1`` enable (``0`` overrides even that), an
+    ``VIR_TUI_IMAGES=1`` enable, or a known terminal when the host chose
+    ``configure_images(auto=True)`` and the variable is unset, on an
     interactive stdout that no curses session owns. Anything else --
-    unset, pipes, redirects, CI, dumb terminals, a live TUI session --
-    is a graceful no."""
+    ``VIR_TUI_IMAGES=0``, pipes, redirects, dumb terminals, a live TUI
+    session -- is a graceful no."""
     raw = _explicit_env()
     if raw is None:
-        return False
-    if raw.strip().lower() in ("0", "false", "no", "off"):
-        return False
-    if raw.strip().lower() not in ("1", "true", "yes", "on"):
+        if not (_auto and _known_terminal()):
+            return False
+    elif raw.strip().lower() not in ("1", "true", "yes", "on"):
         return False
     if not _stdout_is_tty():
         return False

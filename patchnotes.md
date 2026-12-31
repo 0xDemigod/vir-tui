@@ -1,3 +1,16 @@
+# 2.15.0 (2026-12-31): Let a host show images in known terminals
+
+- **`configure_images(auto=True)`**: a host can now show images without the
+  user setting `VIR_TUI_IMAGES`. It applies only when the terminal calls
+  itself Ghostty or Kitty (`TERM` is `xterm-ghostty` or `xterm-kitty`) and no
+  tmux, screen, Zellij, SSH or CI variable is set. The terminal is never
+  queried. Requested by CalibreQuarry for its book cards.
+- **Nothing changes for other hosts**: images stay off unless the host calls
+  it. `VIR_TUI_IMAGES=0` still turns them off and `1` still turns them on,
+  and pipes, redirects and full-screen sessions still get none.
+- **Limit**: a Kitty older than 0.28 has no placeholder support and can show
+  stray characters. `VIR_TUI_IMAGES=0` turns images off there.
+
 # 2.14.5 (2026-12-30): Bring the documentation up to date
 
 Documentation only: no behavior changes since 2.14.4.

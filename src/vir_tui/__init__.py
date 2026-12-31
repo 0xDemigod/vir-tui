@@ -54,6 +54,7 @@ from .menu import (
     capture_output,
 )
 from .graphics import (
+    configure_images,
     delete_all_images,
     delete_image,
     images_enabled,
@@ -116,6 +117,7 @@ __all__ = [
     "capture_output",
     "close_screen",
     "color",
+    "configure_images",
     "configure_theme",
     "confirm",
     "delete_all_images",

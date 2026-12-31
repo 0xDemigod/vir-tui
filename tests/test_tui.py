@@ -4011,3 +4011,80 @@ def test_images_fall_back_for_pipes_and_curses_sessions(monkeypatch, capsys):
     assert graphics.images_enabled() is False
     assert graphics.place_image(b"x", columns=1, rows=1) is None
     assert capsys.readouterr().out == ""
+
+
+# --- 2.15.0: a host may turn images on in known terminals ------------------------
+
+
+@pytest.fixture
+def auto_images(monkeypatch):
+    from vir_tui import graphics
+
+    for name in ("VIR_TUI_IMAGES", *graphics._BETWEEN):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("TERM", "xterm-kitty")
+    monkeypatch.setattr(graphics, "_stdout_is_tty", lambda: True)
+    monkeypatch.setattr(graphics.menu, "tui_active", lambda: False)
+    monkeypatch.setattr(graphics, "_auto", False)
+    vir_tui.configure_images(auto=True)
+    return graphics
+
+
+@pytest.mark.parametrize("term", ["xterm-kitty", "xterm-ghostty"])
+def test_auto_images_reach_every_entry_point(auto_images, monkeypatch, capsys, term):
+    monkeypatch.setenv("TERM", term)
+    assert auto_images.images_enabled() is True
+    image_id = auto_images.transmit_image_placeholders(b"PNG!", columns=2, rows=2)
+    assert len(auto_images.placeholder_lines(2, 2, image_id)) == 2
+    assert auto_images.place_image(b"PNG!", columns=1, rows=1)
+    auto_images.delete_image(image_id)
+    assert f"a=d,d=i,i={image_id}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "term", ["xterm-256color", "dumb", "", "tmux-256color", "xterm-kitty-direct", None]
+)
+def test_auto_images_need_a_known_terminal(auto_images, monkeypatch, capsys, term):
+    if term is None:
+        monkeypatch.delenv("TERM")
+    else:
+        monkeypatch.setenv("TERM", term)
+    assert auto_images.images_enabled() is False
+    assert auto_images.place_image(b"PNG!", columns=1, rows=1) is None
+    assert capsys.readouterr().out == ""
+    monkeypatch.setenv("VIR_TUI_IMAGES", "1")
+    assert auto_images.images_enabled() is True
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["TMUX", "STY", "ZELLIJ", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "CI"],
+)
+def test_auto_images_stop_at_anything_between(auto_images, monkeypatch, name):
+    monkeypatch.setenv(name, "1")
+    assert auto_images.images_enabled() is False
+    monkeypatch.setenv("VIR_TUI_IMAGES", "1")
+    assert auto_images.images_enabled() is True
+
+
+@pytest.mark.parametrize("value", ["0", "off", "no", "false", "", "maybe"])
+def test_a_set_variable_beats_auto_images(auto_images, monkeypatch, value):
+    monkeypatch.setenv("VIR_TUI_IMAGES", value)
+    assert auto_images.images_enabled() is False
+
+
+def test_auto_images_keep_the_other_gates(auto_images, monkeypatch):
+    monkeypatch.setattr(auto_images.menu, "tui_active", lambda: True)
+    assert auto_images.images_enabled() is False
+    monkeypatch.setattr(auto_images.menu, "tui_active", lambda: False)
+    monkeypatch.setattr(auto_images, "_stdout_is_tty", lambda: False)
+    assert auto_images.images_enabled() is False
+
+
+def test_images_stay_off_until_the_host_asks(auto_images):
+    vir_tui.configure_images(auto=False)
+    assert auto_images.images_enabled() is False
+    for bad in (1, None, "yes"):
+        with pytest.raises(TypeError):
+            vir_tui.configure_images(auto=bad)
+    assert auto_images.images_enabled() is False
